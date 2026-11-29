@@ -26,7 +26,7 @@ logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 # 頁面基本設定與黑底質感 CSS（選股與體質分析優先排版）
 # =========================================================
 st.set_page_config(
-    page_title="台股量化選股與體質分析引擎 v11.0",
+    page_title="台股量化選股與 ETF 潛力預測引擎 v12.0",
     page_icon="🚀",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -57,6 +57,13 @@ _render_html(
         border-radius: 14px;
         padding: 18px 20px;
         margin-bottom: 14px;
+    }
+    .etf-pick-card {
+        background: linear-gradient(145deg, #161b22 0%, #131c26 100%);
+        border: 1px solid #3fb95055;
+        border-radius: 12px;
+        padding: 15px 18px;
+        margin-bottom: 12px;
     }
     .card-title { font-size: 0.85rem; color: #8b949e; margin-bottom: 4px; }
     .card-value { font-size: 1.85rem; font-weight: 700; line-height: 1.2; }
@@ -107,6 +114,70 @@ FALLBACK_STOCK_NAMES: Dict[str, str] = {
     "1815": "富喬", "3231": "緯創", "6669": "緯穎", "2357": "華碩", "2376": "技嘉",
     "3017": "奇鋐", "3324": "雙鴻", "2603": "長榮", "2609": "陽明", "2615": "萬海",
     "0050": "元大台灣50", "0056": "元大高股息", "00878": "國泰永續高股息", "00919": "群益台灣精選高息",
+    "2345": "智邦", "2301": "光寶科", "2327": "國巨", "2379": "瑞昱", "3034": "聯詠",
+    "3661": "世芯-KY", "5274": "信驊", "3008": "大立光", "2412": "中華電", "3045": "台灣大",
+    "4904": "遠傳", "2885": "元大金", "2890": "永豐金", "2892": "第一金", "2880": "華南金",
+    "2883": "凱基金", "5871": "中租-KY", "5880": "合庫金", "2887": "台新金", "2801": "彰銀",
+    "2618": "長榮航", "2610": "華航", "2395": "研華", "2059": "川湖", "3653": "健策",
+    "2449": "京元電子", "3037": "欣興", "2368": "金像電", "2313": "華通", "6239": "力成",
+    "2347": "聯強", "3702": "大聯大", "3036": "文曄", "2404": "漢唐", "6196": "帆宣",
+    "6139": "亞翔", "1519": "華城", "1513": "中興電", "1504": "東元", "1503": "士電",
+    "2324": "仁寶", "4938": "和碩", "2356": "英業達", "2353": "宏碁", "2377": "微星",
+    "3293": "鈊象", "6415": "矽力*-KY", "3529": "力旺", "3443": "創意", "2458": "義隆",
+    "6488": "環球晶", "5483": "中美晶", "6182": "合晶", "8299": "群聯", "2344": "華邦電",
+    "2408": "南亞科", "2337": "旺宏", "2360": "致茂", "6223": "旺矽", "6515": "穎崴",
+    "3131": "弘塑", "3583": "辛耘", "6187": "萬潤", "3376": "新日興", "6805": "富世達",
+    "2316": "楠梓電", "3044": "健鼎", "2354": "鴻準", "2385": "群光", "3005": "神基",
+    "2474": "可成", "2392": "正崴", "4958": "臻鼎-KY", "6176": "瑞儀", "2371": "大同",
+    "1101": "台泥", "1102": "亞泥", "1216": "統一", "2912": "統一超", "2207": "和泰車",
+    "9910": "豐泰", "1476": "儒鴻", "1477": "聚陽", "9904": "寶成", "2105": "正新",
+    "2002": "中鋼", "1301": "台塑", "1303": "南亞", "1326": "台化", "6505": "台塑化",
+}
+
+# 當證交所/櫃買中心 OpenAPI 暫時無法連線時的備援核心候選股池（涵蓋市值前 150 大與主流成長/高息股）
+FALLBACK_MARKET_UNIVERSE: List[str] = [
+    "2330", "2454", "2317", "2382", "2308", "2303", "3711", "2881", "2882", "2891",
+    "2886", "2884", "2383", "6274", "8046", "3231", "6669", "2357", "2376", "3017",
+    "3324", "2603", "2609", "2615", "2345", "2301", "2327", "2379", "3034", "3661",
+    "5274", "3008", "2412", "3045", "4904", "2885", "2890", "2892", "2880", "2883",
+    "5871", "5880", "2887", "2801", "2618", "2610", "2395", "2059", "3653", "2449",
+    "3037", "2368", "2313", "6239", "2347", "3702", "3036", "2404", "6196", "6139",
+    "1519", "1513", "1504", "1503", "2324", "4938", "2356", "2353", "2377", "3293",
+    "3529", "3443", "2458", "6488", "5483", "8299", "2360", "6223", "6515", "3131",
+    "3583", "6187", "3376", "6805", "3044", "2385", "3005", "2474", "4958", "6176",
+    "1216", "2912", "2207", "1476", "1477", "9904", "2105", "1102", "2002", "6505",
+    "2352", "2351", "2451", "2439", "3023", "3042", "3264", "3374", "3533", "3665",
+    "3706", "4915", "5347", "5434", "6121", "6269", "6285", "6409", "6531", "8069",
+]
+
+# 各目標 ETF 預設配置與參考現有成分股（使用者可於介面直接修改更新）
+ETF_PRESETS: Dict[str, Dict] = {
+    "0056 元大高股息（被動規則模擬）": {
+        "mode": "passive_0056",
+        "desc": "模擬台灣高股息指數編製規則：鎖定高流動性中大型股，排除現有成分股後，依『預估未來一年現金殖利率』、獲利穩健度與前瞻成長篩選下季（6月／12月）潛力新兵。",
+        "default_holdings": (
+            "2603, 2303, 2379, 3034, 2357, 2382, 3231, 2301, 2356, 4938, "
+            "2324, 2353, 2376, 2377, 2454, 3711, 2891, 2886, 2885, 2890, "
+            "2884, 2882, 2881, 2880, 2892, 2618, 2609, 2615, 2347, 3702, "
+            "3036, 2449, 6239, 2385, 3005, 2474, 6176, 2317, 1102, 1216, "
+            "2404, 3044, 5871, 6139, 3293"
+        ),
+        "horizon": "未來 3～6 個月（瞄準 6 月／12 月換股審核）",
+    },
+    "00981A 主動式科技成長 ETF（DNA 逆向模仿）": {
+        "mode": "active_dna",
+        "style_bias": "growth_tech",
+        "desc": "針對主動式成長／科技動能 ETF：自動萃取下方『現有核心持股』的 6 維量化 DNA（體質、RS動能、營收加速、本益比、殖利率、Beta），在未持有股票中尋找 DNA 最吻合且『投信近期開始潛伏建倉』的候選股。",
+        "default_holdings": "2330, 2454, 2382, 2308, 6669, 3017, 2383, 2345, 2059, 3653, 2368, 6223",
+        "horizon": "未來 3～6 個月（主動型動態換股與投信作帳潛力）",
+    },
+    "00403A / 自訂主動式 ETF（均衡成長＋高息 DNA 模仿）": {
+        "mode": "active_dna",
+        "style_bias": "balanced_alpha",
+        "desc": "針對均衡型／自訂主動式 ETF（如 00403A 或其他主動基金）：直接貼上該 ETF 官網最新公布的前 10～15 大持股，引擎將即時逆向學習其選股偏好，結合未來前瞻成長與投信買盤推薦最像下一個目標的 1～5 檔個股。",
+        "default_holdings": "2330, 2317, 2454, 2308, 2881, 2891, 2383, 3017, 2345, 2404, 3044, 2449",
+        "horizon": "未來 3～6 個月（依貼上持股自動學習風格）",
+    },
 }
 
 
@@ -128,7 +199,13 @@ def _safe_float(val) -> Optional[float]:
     try:
         if val is None:
             return None
-        f = float(val)
+        if isinstance(val, str):
+            v = val.replace(",", "").replace("%", "").strip()
+            if v in ("", "-", "--", "N/A", "nan", "None"):
+                return None
+            f = float(v)
+        else:
+            f = float(val)
         return f if np.isfinite(f) else None
     except Exception:
         return None
@@ -218,18 +295,17 @@ def get_risk_light(risk_score: int) -> Tuple[str, str, str, str]:
 @dataclass
 class StockSelectionWeights:
     """
-    v11.0 選股與體質優先核心權重架構（合計 100%）：
-    1. 靜態體質因子 (Static Quality): 25% -> 護城河、ROE、營益率、估值安全邊際
-    2. 動態動能因子 (Dynamic Alpha):  30% -> 法人吸納、RS相對大盤強度、波動率壓縮突破
-    3. 未來前瞻因子 (Forward Outlook):25% -> 預估EPS成長、營收動能加速度、美股科技/總經領先景氣
-    4. 風控安全邊際 (Risk Control):   20% -> 總經系統風險(納指/費半/VIX/美債/油金/BTC)與籌碼擁擠度
+    選股與體質優先核心權重架構（合計 100%）：
+    1. 靜態體質因子 (Static Quality): 25%
+    2. 動態動能因子 (Dynamic Alpha):  30%
+    3. 未來前瞻因子 (Forward Outlook):25%
+    4. 風控安全邊際 (Risk Control):   20%
     """
     w_static_quality: float = 0.25
     w_dynamic_alpha: float = 0.30
     w_forward_outlook: float = 0.25
     w_risk_control: float = 0.20
 
-    # 大盤總經領先指標內部權重（美股科技、利率匯率、台股籌碼、油金原物料、BTC流動性、VIX/新聞）
     w_us_tech: float = 0.24
     w_rates_fx: float = 0.18
     w_tw_market: float = 0.22
@@ -247,7 +323,7 @@ class ModelConfig:
 
 @dataclass
 class StaticQualityReport:
-    """【靜態體質因子】歷史財報護城河與估值品質報告（分數越高體質越佳）"""
+    """【靜態體質因子】歷史財報護城河與估值品質報告"""
     quality_score: int
     rating: str
     pe: Optional[float] = None
@@ -263,10 +339,10 @@ class StaticQualityReport:
 
 @dataclass
 class ForwardOutlookReport:
-    """【未來前瞻因子】個股前瞻預估 + 全球總經領先景氣預期報告（分數越高未來性越強）"""
-    outlook_score: int          # 綜合未來性總分（個股前瞻 70% + 總經景氣領先 30%）
-    stock_forward_score: int    # 個股自身未來成長分
-    macro_forward_score: int    # 總經領先指標未來預期分（費半/納指/美債/油金/BTC/VIX）
+    """【未來前瞻因子】個股前瞻預估 + 全球總經領先景氣預期報告"""
+    outlook_score: int
+    stock_forward_score: int
+    macro_forward_score: int
     rating: str
     trailing_pe: Optional[float] = None
     forward_pe: Optional[float] = None
@@ -291,6 +367,8 @@ class DynamicMomentumReport:
     is_squeeze_breakout: bool = False
     stealth_accum_pct: Optional[float] = None
     is_stealth_accum: bool = False
+    trust_consec_buy: int = 0
+    trust_5d_net_lots: Optional[float] = None
     rolling_beta_60d: float = 1.0
     pain_status: str = "中性正常"
     pain_note: str = ""
@@ -302,9 +380,9 @@ class DynamicMomentumReport:
 @dataclass
 class RiskControlReport:
     """【風控因子 (佔比 20%)】大盤系統風險 (MRI) 與個股下行風險 (SRI)"""
-    sri_risk: int               # 個股風險分 (0~100，越高越危險)
-    mri_risk: int               # 大盤系統風險分 (0~100，越高越危險)
-    risk_safety_score: int      # 轉化為選股加分的「風控安全分」(100 - sri_risk)
+    sri_risk: int
+    mri_risk: int
+    risk_safety_score: int
     sri_velocity_3d: float
     velocity_tag: str
     regime_name: str
@@ -314,25 +392,53 @@ class RiskControlReport:
 
 @dataclass
 class ComprehensiveStockResult:
-    """v11.0 綜合選股診斷完整輸出"""
+    """綜合選股診斷完整輸出"""
     symbol: str
     display_name: str
     date: str
     close: float
-    total_score: int            # 綜合選股總分 (0~100)
-    action_tag: str             # 操作定位標籤
+    total_score: int
+    action_tag: str
     action_badge_cls: str
     action_desc: str
     static_quality: StaticQualityReport
     dynamic_momentum: DynamicMomentumReport
     forward_outlook: ForwardOutlookReport
     risk_control: RiskControlReport
-    entry_zone_low: float       # 建議布局/觀察買點區間下緣
-    entry_zone_high: float      # 建議布局/觀察買點區間上緣
-    target_p: float             # 波段目標價
-    stop_p: float               # 風控停損防守價
+    entry_zone_low: float
+    entry_zone_high: float
+    target_p: float
+    stop_p: float
     stk_note: str
     hist_df: pd.DataFrame
+
+
+@dataclass
+class ETFDnaProfile:
+    """從主動式 ETF 現有持股逆向萃取出的 6 維選股 DNA 畫像"""
+    sample_count: int
+    avg_quality: float
+    avg_dynamic: float
+    avg_outlook: float
+    median_pe: float
+    median_yield: float
+    median_beta: float
+    style_summary: str
+
+
+@dataclass
+class ETFPredictionCandidate:
+    """ETF 未來 3～6 個月潛力入選候選股結果"""
+    stock_id: str
+    display_name: str
+    match_score: int                # 綜合入選契合度 (0~100)
+    primary_metric_label: str       # 主指標名稱（預估未來殖利率 / DNA 相似度）
+    primary_metric_val: str         # 主指標數值
+    est_forward_yield: Optional[float]
+    dna_similarity_pct: Optional[float]
+    trust_signal: str
+    reasons: List[str]
+    analysis: ComprehensiveStockResult
 
 
 # =========================================================
@@ -488,7 +594,7 @@ def compute_downside_alpha_series(
 
 
 # =========================================================
-# 後台資料擷取層（含快取）
+# 後台資料擷取層（含快取＋兩階段漏斗全市場快篩 API）
 # =========================================================
 BEARISH_KW: Dict[str, float] = {
     "升息": 3.0, "通膨": 2.5, "關稅": 3.0, "制裁": 2.5, "禁令": 2.5,
@@ -525,9 +631,149 @@ def fetch_tw_stock_name_map(token: str) -> Dict[str, str]:
     return name_map
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def fetch_tw_market_snapshot() -> Tuple[pd.DataFrame, str]:
+    """
+    【第一階段漏斗】批次向證交所 (TWSE) 與櫃買中心 (TPEX) OpenAPI 取得全台股當日估價與成交值快照。
+    僅需 2~4 次 HTTP 請求，完全不觸發限流；若伺服器無法連線，自動降級為內建 120 檔台股核心池。
+    """
+    headers = {"User-Agent": "Mozilla/5.0"}
+    records: Dict[str, Dict] = {}
+    sources_ok: List[str] = []
+
+    # 1. 證交所上市個股本益比、殖利率、股價淨值比
+    try:
+        r_pe = requests.get(
+            "https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL",
+            timeout=10,
+            headers=headers,
+        )
+        if r_pe.status_code == 200:
+            for item in r_pe.json():
+                code = str(item.get("Code", "")).strip()
+                if not re.fullmatch(r"[1-9]\d{3}", code):
+                    continue
+                records[code] = {
+                    "stock_id": code,
+                    "stock_name": str(item.get("Name", "")).strip(),
+                    "market": "上市",
+                    "pe": _safe_float(item.get("PEratio")),
+                    "div_yield": _safe_float(item.get("DividendYield")),
+                    "pb": _safe_float(item.get("PBratio")),
+                    "close": None,
+                    "trade_value": 0.0,
+                }
+            sources_ok.append("TWSE估值")
+    except Exception:
+        pass
+
+    # 2. 證交所上市每日收盤與成交金額（衡量流動性）
+    try:
+        r_day = requests.get(
+            "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL",
+            timeout=10,
+            headers=headers,
+        )
+        if r_day.status_code == 200:
+            for item in r_day.json():
+                code = str(item.get("Code", "")).strip()
+                if not re.fullmatch(r"[1-9]\d{3}", code):
+                    continue
+                close_v = _safe_float(item.get("ClosingPrice"))
+                val_v = _safe_float(item.get("TradeValue")) or 0.0
+                if code not in records:
+                    records[code] = {
+                        "stock_id": code,
+                        "stock_name": str(item.get("Name", "")).strip(),
+                        "market": "上市",
+                        "pe": None,
+                        "div_yield": None,
+                        "pb": None,
+                        "close": close_v,
+                        "trade_value": val_v,
+                    }
+                else:
+                    records[code]["close"] = close_v
+                    records[code]["trade_value"] = val_v
+            sources_ok.append("TWSE行情")
+    except Exception:
+        pass
+
+    # 3. 櫃買中心上櫃個股本益比、殖利率
+    try:
+        r_tpex_pe = requests.get(
+            "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_peratio_analysis",
+            timeout=10,
+            headers=headers,
+        )
+        if r_tpex_pe.status_code == 200:
+            for item in r_tpex_pe.json():
+                code = str(item.get("SecuritiesCompanyCode", "")).strip()
+                if not re.fullmatch(r"[1-9]\d{3}", code):
+                    continue
+                records[code] = {
+                    "stock_id": code,
+                    "stock_name": str(item.get("CompanyName", "")).strip(),
+                    "market": "上櫃",
+                    "pe": _safe_float(item.get("PriceEarningRatio")),
+                    "div_yield": _safe_float(item.get("YieldRatio")),
+                    "pb": _safe_float(item.get("PriceBookRatio")),
+                    "close": None,
+                    "trade_value": 0.0,
+                }
+            sources_ok.append("TPEX估值")
+    except Exception:
+        pass
+
+    # 4. 櫃買中心上櫃收盤與成交金額
+    try:
+        r_tpex_day = requests.get(
+            "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+            timeout=10,
+            headers=headers,
+        )
+        if r_tpex_day.status_code == 200:
+            for item in r_tpex_day.json():
+                code = str(item.get("SecuritiesCompanyCode", "")).strip()
+                if not re.fullmatch(r"[1-9]\d{3}", code):
+                    continue
+                close_v = _safe_float(item.get("Close"))
+                val_v = _safe_float(item.get("TransactionAmount")) or 0.0
+                if code in records:
+                    records[code]["close"] = close_v
+                    records[code]["trade_value"] = val_v
+            sources_ok.append("TPEX行情")
+    except Exception:
+        pass
+
+    if len(records) >= 150:
+        df_snap = pd.DataFrame(list(records.values()))
+        # 剔除極低價與低流動性冷門股
+        df_snap = df_snap[
+            df_snap["close"].isna() | (df_snap["close"] >= 12.0)
+        ].copy()
+        return df_snap, f"全市場即時快篩成功（{' / '.join(sources_ok)}，共 {len(df_snap)} 檔）"
+
+    # 備援：內建 120 檔高流動性權值與主流成長股池
+    fb_rows = [
+        {
+            "stock_id": sid,
+            "stock_name": FALLBACK_STOCK_NAMES.get(sid, sid),
+            "market": "核心池",
+            "pe": None,
+            "div_yield": None,
+            "pb": None,
+            "close": None,
+            "trade_value": float(1000 - i) * 1e7,
+        }
+        for i, sid in enumerate(FALLBACK_MARKET_UNIVERSE)
+    ]
+    return pd.DataFrame(fb_rows), f"啟用內建高流動性核心池（{len(fb_rows)} 檔，證交所 API 暫時無法連線）"
+
+
 @st.cache_data(ttl=1800, show_spinner=False)
 def fetch_news_sentiment_score(stock_id: str = "") -> Tuple[float, float]:
-    """回傳 (消息面風險分 20~85, 消息面景氣正向分 15~80)"""
+    """回傳 (消息面風險分 20~85, 消息面景氣正向分 15~85)"""
     query = "台股 OR 美股 OR 聯準會 OR 費半 OR AI資本支出"
     if stock_id:
         query += f" OR {stock_id}"
@@ -642,15 +888,11 @@ def fetch_static_and_forward_factors(
     macro_highlights: List[str],
     token: str,
 ) -> Tuple[StaticQualityReport, ForwardOutlookReport, str]:
-    """
-    擷取【靜態體質因子】與【未來前瞻因子】：
-    - 靜態體質：ROE、營業利益率、營收年增率、PE、PB、殖利率
-    - 未來前瞻：Forward PE 隱含獲利成長、分析師目標價空間、近3月營收加速度 + 總經領先景氣分
-    """
-    if "v11_fund_cache" not in st.session_state:
-        st.session_state["v11_fund_cache"] = {}
-    cache_key = f"{clean_id}_{bool(token)}_v110"
-    cached = st.session_state["v11_fund_cache"].get(cache_key)
+    """擷取【靜態體質因子】與【未來前瞻因子】"""
+    if "v12_fund_cache" not in st.session_state:
+        st.session_state["v12_fund_cache"] = {}
+    cache_key = f"{clean_id}_{bool(token)}_v120"
+    cached = st.session_state["v12_fund_cache"].get(cache_key)
 
     pe = pb = roe = op_m = rev_g = div_y = None
     trailing_pe = forward_pe = target_mean = None
@@ -747,7 +989,7 @@ def fetch_static_and_forward_factors(
                             used_sources.append("FinMind")
 
         if any(v is not None for v in (pe, pb, roe, op_m, rev_g, forward_pe, target_mean, rev_accel)):
-            st.session_state["v11_fund_cache"][cache_key] = {
+            st.session_state["v12_fund_cache"][cache_key] = {
                 "ts": time.time(),
                 "raw": {
                     "pe": pe, "pb": pb, "roe": roe, "op_m": op_m, "rev_g": rev_g, "div_y": div_y,
@@ -757,9 +999,7 @@ def fetch_static_and_forward_factors(
                 },
             }
 
-    # ---------------------------------------------------------
-    # 1. 【靜態體質因子】評分（0~100）
-    # ---------------------------------------------------------
+    # 1. 靜態體質評分
     q_score = 52
     q_strengths: List[str] = []
     q_warns: List[str] = []
@@ -835,9 +1075,7 @@ def fetch_static_and_forward_factors(
         warnings=q_warns,
     )
 
-    # ---------------------------------------------------------
-    # 2. 【未來前瞻因子】評分（個股前瞻預估 + 總經景氣領先）
-    # ---------------------------------------------------------
+    # 2. 未來前瞻評分
     stk_f_score = 48.0
     o_strengths: List[str] = []
     o_warns: List[str] = []
@@ -910,7 +1148,6 @@ def fetch_static_and_forward_factors(
         o_warns.append("缺乏外資前瞻預估與月營收序列，個股前瞻採中性 50 分基準")
 
     stk_f_int = int(np.clip(round(stk_f_score), 10, 96))
-    # 結合「個股前瞻預估 (70%)」與「總經領先景氣預期 (30%)」，體現大盤與個股皆反應未來
     combined_outlook = int(np.clip(round(stk_f_int * 0.70 + macro_forward_score * 0.30), 10, 96))
 
     o_rating = (
@@ -988,15 +1225,9 @@ def fetch_single_stock_price_and_chips(stock_id: str, fetch_start: str, end: str
 
 
 # =========================================================
-# v11.0 選股與體質優先量化引擎（風控佔 20%）
+# v12.0 核心量化選股與體質分析引擎（風控佔 20%）
 # =========================================================
 class QuantStockSelectionEngine:
-    """
-    台股量化選股與體質分析引擎 v11.0
-    - 核心架構：靜態體質 (25%) + 動態動能 (30%) + 未來前瞻 (25%) + 風控安全邊際 (20%)
-    - 總經領先因子：納斯達克、費城半導體、10年美債殖利率、台幣匯率、金價、油價、比特幣流動性、VIX恐慌指數
-    """
-
     US_SHIFT_KEYS = {"SOX", "NDX", "TNX", "GOLD", "OIL", "VIX"}
 
     def __init__(self, config: Optional[ModelConfig] = None):
@@ -1011,19 +1242,12 @@ class QuantStockSelectionEngine:
         news_risk_score: float = 50.0,
         news_bull_score: float = 50.0,
     ) -> Tuple[float, int, List[str]]:
-        """
-        同時計算：
-        1. mri_risk_snap (0~100)：大盤系統風險分數（給 20% 風控模組使用）
-        2. macro_forward_score (0~100)：全球總經領先景氣預期分（給 25% 未來前瞻因子使用）
-        3. macro_highlights：最新總經領先訊號摘要
-        """
         highlights: List[str] = []
 
         # 1) 美股科技領先指標（費半 SOX & 納斯達克 NDX）
-        s_us_risk = 45.0
-        s_us_fwd = 50.0
+        s_us_risk, s_us_fwd = 45.0, 50.0
         sox_5d, sox_10d = row.get("sox_5d_pct", np.nan), row.get("sox_10d_pct", np.nan)
-        ndx_5d, ndx_10d = row.get("ndx_5d_pct", np.nan), row.get("ndx_10d_pct", np.nan)
+        ndx_10d = row.get("ndx_10d_pct", np.nan)
         if pd.notna(sox_10d):
             if sox_10d >= 5.0 and (pd.isna(ndx_10d) or ndx_10d >= 2.0):
                 s_us_risk -= 20
@@ -1048,9 +1272,8 @@ class QuantStockSelectionEngine:
                 s_us_risk += 16
                 s_us_fwd -= 12
 
-        # 2) 美債殖利率 (TNX) 與台幣匯率 (USDTWD) -> 折現率與外資資金流向
-        s_rf_risk = 42.0
-        s_rf_fwd = 50.0
+        # 2) 美債殖利率 (TNX) 與台幣匯率 (USDTWD)
+        s_rf_risk, s_rf_fwd = 42.0, 50.0
         tnx, tnx_20d = row.get("tnx_close", np.nan), row.get("tnx_20d_chg", np.nan)
         twd_10d = row.get("usdtwd_10d_pct", np.nan)
         if pd.notna(tnx):
@@ -1096,9 +1319,8 @@ class QuantStockSelectionEngine:
         elif row.get("twii_below_ma60", 0) == 1:
             s_tw_risk += 10
 
-        # 4) 原物料：原油 (OIL) 與黃金 (GOLD) -> 通膨預期與避險情緒
-        s_cmd_risk = 45.0
-        s_cmd_fwd = 50.0
+        # 4) 原物料：原油與黃金
+        s_cmd_risk, s_cmd_fwd = 45.0, 50.0
         oil_10d, oil_c = row.get("oil_10d_pct", np.nan), row.get("oil_close", np.nan)
         gold_10d = row.get("gold_10d_pct", np.nan)
         if pd.notna(oil_10d):
@@ -1118,9 +1340,8 @@ class QuantStockSelectionEngine:
                 s_cmd_risk -= 6
                 s_cmd_fwd += 5
 
-        # 5) 比特幣 (BTC) -> 全球風險偏好與美元流動性領先風向球
-        s_btc_risk = 45.0
-        s_btc_fwd = 50.0
+        # 5) 比特幣流動性風向球
+        s_btc_risk, s_btc_fwd = 45.0, 50.0
         btc_10d = row.get("btc_10d_pct", np.nan)
         if pd.notna(btc_10d):
             if btc_10d >= 8.0:
@@ -1138,9 +1359,8 @@ class QuantStockSelectionEngine:
                 s_btc_risk += 16
                 s_btc_fwd -= 10
 
-        # 6) VIX 恐慌指數與即時新聞情緒
-        s_vix_risk = 42.0
-        s_vix_fwd = 50.0
+        # 6) VIX 恐慌指數與新聞情緒
+        s_vix_risk, s_vix_fwd = 42.0, 50.0
         vix, vix_5d = row.get("vix_close", np.nan), row.get("vix_5d_pct", np.nan)
         if pd.notna(vix):
             if vix >= 26.0:
@@ -1182,7 +1402,6 @@ class QuantStockSelectionEngine:
 
     @staticmethod
     def score_stock_chips_risk(row: pd.Series) -> float:
-        """計算個股籌碼風險分 (0~100，越高代表籌碼越凌亂)"""
         sm_5d, sm_10d = row.get("smart_5d_vol_ratio", np.nan), row.get("smart_10d_vol_ratio", np.nan)
         sm_prev5d = row.get("smart_prev5d_vol_ratio", np.nan)
         stk_m5, stk_m10 = row.get("margin_5d_chg_pct", np.nan), row.get("margin_10d_chg_pct", np.nan)
@@ -1234,10 +1453,6 @@ class QuantStockSelectionEngine:
         pain_df: pd.DataFrame,
         downside_df: pd.DataFrame,
     ) -> DynamicMomentumReport:
-        """
-        計算【動態因子 (30%)】：
-        相對大盤強弱 RS、波動率壓縮突破、法人低檔吸納轉折、籌碼痛點與逆風抗跌力
-        """
         last = df.iloc[-1]
         p_last = pain_df.iloc[-1] if not pain_df.empty else pd.Series()
         d_last = downside_df.iloc[-1] if not downside_df.empty else pd.Series()
@@ -1245,7 +1460,6 @@ class QuantStockSelectionEngine:
         score = 48.0
         signals: List[str] = []
 
-        # 1) 相對大盤強弱動能 (RS Momentum)
         rs_vs_ma20 = _safe_float(last.get("rs_vs_ma20_pct"))
         rs_new_high = bool(last.get("rs_new_high_60d", 0) == 1)
         if rs_new_high:
@@ -1261,7 +1475,6 @@ class QuantStockSelectionEngine:
             elif rs_vs_ma20 < -1.0:
                 score -= 5.0
 
-        # 2) 波動率壓縮與帶量突破 (ATR Squeeze)
         sq_ratio = _safe_float(last.get("vol_squeeze_ratio"))
         min_sq_5d = _safe_float(last.get("min_sq_5d"))
         vol_ratio = _safe_float(last.get("stk_vol_ratio_20"))
@@ -1271,6 +1484,8 @@ class QuantStockSelectionEngine:
         sm_5d = _safe_float(last.get("smart_5d_vol_ratio"))
         sm_prev5d = _safe_float(last.get("smart_prev5d_vol_ratio"))
         cmf_10 = _safe_float(last.get("stk_cmf_10")) or 0.0
+        trust_buy_streak = int(last.get("trust_consec_buy", 0)) if pd.notna(last.get("trust_consec_buy")) else 0
+        trust_5d_lots = _safe_float(last.get("trust_5d_net_lots"))
 
         is_squeeze_breakout = False
         has_buyer_support = (sm_5d is not None and sm_5d > 0.0) or (sm_5d is None and cmf_10 >= 0.05)
@@ -1291,7 +1506,6 @@ class QuantStockSelectionEngine:
             score -= 8.0
             signals.append("近期量縮橫盤整理，短線缺乏資金動能")
 
-        # 3) 法人資金流向與低檔吸納
         is_stealth_accum = False
         if sm_5d is not None:
             if sm_5d >= 3.0 and -3.5 <= ret_10d <= 6.5:
@@ -1315,7 +1529,10 @@ class QuantStockSelectionEngine:
                 score -= 10.0
                 signals.append("價量資金流向 (CMF) 呈現資金流出")
 
-        # 4) 籌碼痛點與逆風抗跌加分
+        if trust_buy_streak >= 3:
+            score += 4.0
+            signals.append(f"投信連續買超 {trust_buy_streak} 天（本土機構主動布局）")
+
         pain_status = str(p_last.get("pain_status", "籌碼中性"))
         p_vs_v = _safe_float(p_last.get("price_vs_vwap_pct"))
         m_chg = _safe_float(p_last.get("margin_chg_20d_pct"))
@@ -1358,6 +1575,8 @@ class QuantStockSelectionEngine:
             is_squeeze_breakout=is_squeeze_breakout,
             stealth_accum_pct=round(sm_5d, 1) if sm_5d is not None else None,
             is_stealth_accum=is_stealth_accum,
+            trust_consec_buy=trust_buy_streak,
+            trust_5d_net_lots=round(trust_5d_lots, 0) if trust_5d_lots is not None else None,
             rolling_beta_60d=float(last.get("rolling_beta_60d", 1.0)),
             pain_status=pain_status,
             pain_note=pain_note,
@@ -1372,7 +1591,6 @@ class QuantStockSelectionEngine:
         sri_risk: int,
         row: pd.Series,
     ) -> Tuple[float, float, float, float]:
-        """計算建議布局區間 (entry_low ~ entry_high)、波段目標價 (target_p) 與風控停損價 (stop_p)"""
         close_p = float(row["known_stk_close"])
         high_15 = _safe_float(row.get("stk_high_15d")) or close_p
         atr = _safe_float(row.get("stk_atr_14")) or (close_p * 0.025)
@@ -1381,21 +1599,18 @@ class QuantStockSelectionEngine:
             atr = close_p * 0.025
         eff_atr = min(atr, close_p * 0.065)
 
-        # 布局區間：結合 20 日均價與收盤價微幅回測空間
         anchor = min(close_p, max(vwap_20, close_p - 1.1 * eff_atr))
         entry_low = round_tw_tick(max(anchor - 0.35 * eff_atr, close_p * 0.94))
         entry_high = round_tw_tick(min(close_p * 1.005, max(entry_low * 1.01, close_p)))
         if entry_low >= entry_high:
             entry_low = round_tw_tick(entry_high * 0.985)
 
-        # 波段目標價：依選股總分與 ATR 推算上檔空間
         score_mult = 3.1 if total_score >= 75 else (2.4 if total_score >= 62 else (1.8 if total_score >= 50 else 1.2))
         raw_target = np.clip(close_p + score_mult * eff_atr, close_p * 1.05, close_p * 1.28)
         target_p = round_tw_tick(float(raw_target))
         if target_p <= close_p:
             target_p = round_tw_tick(close_p * 1.04)
 
-        # 風控防守價（20% 風控權重核心輸出）
         stop_mult = 1.25 if sri_risk >= 65 else (1.60 if sri_risk >= 48 else 2.00)
         raw_stop = np.clip(min(close_p - stop_mult * eff_atr, high_15 - 2.3 * eff_atr), close_p * 0.88, close_p * 0.965)
         stop_p = round_tw_tick(float(raw_stop))
@@ -1429,7 +1644,6 @@ class QuantStockSelectionEngine:
         news_risk, news_bull = fetch_news_sentiment_score("" if fast_batch else stock_id)
         stk_note = "真實法人/融資籌碼" if not stk_chips.empty else f"價量資金流代理({stk_status})"
 
-        # 對齊大盤與個股日線序列
         df = pd.DataFrame(index=twii.index)
         twii_c = pd.to_numeric(twii["Close"], errors="coerce")
         stk_h = pd.to_numeric(stk["High"], errors="coerce").reindex(df.index).ffill()
@@ -1454,7 +1668,6 @@ class QuantStockSelectionEngine:
         df["stk_vol_ratio_20"] = stk_v / stk_v.rolling(20, min_periods=5).mean().replace(0.0, np.nan)
         df["stk_ret_10d"] = _safe_pct_change(stk_c, 10) * 100.0
 
-        # 相對大盤強弱指標 (RS Momentum)
         rs_line = stk_c / twii_c.replace(0.0, np.nan)
         rs_ma20 = rs_line.rolling(20).mean()
         rs_high60 = rs_line.rolling(60, min_periods=20).max()
@@ -1466,7 +1679,6 @@ class QuantStockSelectionEngine:
         df["stk_cmf_10"] = (mfm * stk_v).rolling(10).sum() / stk_v.rolling(10).sum().replace(0.0, np.nan)
         df["stk_dd_20d"] = (stk_c / stk_c.rolling(20, min_periods=5).max() - 1.0) * 100.0
 
-        # 總經領先指標 PIT 時間對齊（納斯達克、費半、美債、台幣匯率、黃金、原油、比特幣、VIX）
         def align_macro(k: str) -> pd.Series:
             d_macro = macro_data.get(k)
             if d_macro is None or d_macro.empty or "Close" not in d_macro.columns:
@@ -1515,6 +1727,7 @@ class QuantStockSelectionEngine:
                 df["smart_5d_vol_ratio"] = (sm_net.rolling(5).sum() / v5) * 100.0
                 df["smart_prev5d_vol_ratio"] = df["smart_5d_vol_ratio"].shift(5)
                 df["smart_10d_vol_ratio"] = (sm_net.rolling(10).sum() / v10) * 100.0
+                df["trust_5d_net_lots"] = tr_net.rolling(5).sum() / 1000.0
                 is_sell = (tr_net < 0).astype(int)
                 is_buy = (tr_net > 0).astype(int)
                 df["trust_consec_sell"] = np.where(
@@ -1544,7 +1757,6 @@ class QuantStockSelectionEngine:
         if n == 0:
             raise ValueError(f"股票代號「{stock_id}」歷史交易日數不足，無法完成分析。")
 
-        # 計算最新一日總經領先景氣分與過去序列 MRI 風險
         mri_snaps = np.zeros(n, dtype=float)
         latest_macro_fwd = 50
         latest_macro_highlights: List[str] = []
@@ -1560,7 +1772,6 @@ class QuantStockSelectionEngine:
                 latest_macro_fwd = m_fwd
                 latest_macro_highlights = m_hi
 
-        # 取得【靜態體質 (25%)】與【未來前瞻 (25%)】
         static_quality, forward_outlook, yf_name = fetch_static_and_forward_factors(
             clean_id, resolved_sym, latest_close_val, latest_dd_20d,
             latest_macro_fwd, latest_macro_highlights, token
@@ -1569,16 +1780,13 @@ class QuantStockSelectionEngine:
         stock_name = name_map.get(clean_id) or yf_name
         display_name = f"{clean_id}-{stock_name}" if stock_name else clean_id
 
-        # 取得【動態因子 (30%)】
         dynamic_momentum = self.compute_dynamic_momentum(work_df, pain_df_raw, downside_df)
 
-        # 計算【風控因子 (20%)】歷史序列與最新分數
         chip_snaps = np.array([self.score_stock_chips_risk(work_df.iloc[i]) for i in range(n)], dtype=float)
         w_m, w_c = self.cfg.window_days, self.cfg.chip_smooth_days
         sri_seq: List[float] = []
         history = []
 
-        # 靜態與前瞻轉為風險等價（僅用於計算風控 SRI）
         q_risk_eq = float(100 - static_quality.quality_score)
         f_risk_eq = float(100 - forward_outlook.outlook_score)
 
@@ -1600,7 +1808,6 @@ class QuantStockSelectionEngine:
             sri_seq.append(sri_raw)
             sri_score = int(np.clip(round(sri_raw), 0, 100))
 
-            # 逐日估算選股綜合健康度（用於歷史圖表對照）
             day_rs_bonus = float(np.clip((_safe_float(row.get("rs_vs_ma20_pct")) or 0.0) * 1.8, -12.0, 15.0))
             day_dyn_est = float(np.clip(100.0 - adj_chip * 0.7 + day_rs_bonus, 15.0, 95.0))
             day_total_score = int(
@@ -1633,7 +1840,6 @@ class QuantStockSelectionEngine:
         latest_mri = latest_hist["mri_risk"]
         risk_safety_score = int(np.clip(100 - latest_sri, 5, 98))
 
-        # 風控斜率與背離偵測
         vel_3d = round(float(sri_seq[-1] - sri_seq[-4]), 1) if len(sri_seq) >= 4 else 0.0
         vel_tag = "風險升溫" if vel_3d >= 6.0 else ("風險收斂" if vel_3d <= -6.0 else "平穩")
 
@@ -1641,10 +1847,6 @@ class QuantStockSelectionEngine:
         if static_quality.quality_score >= 68 and forward_outlook.outlook_score >= 65 and dynamic_momentum.dynamic_score <= 42:
             div_warn = "⚠️ 基本面與未來展望佳，但短線動態籌碼/RS 尚未跟上，建議等待放量轉強再切入"
 
-        # =========================================================
-        # 【v11.0 終極選股總分加權合成】
-        # 靜態體質 25% + 動態因子 30% + 未來前瞻 25% + 風控安全 20% = 100%
-        # =========================================================
         raw_total = (
             static_quality.quality_score * self.w.w_static_quality
             + dynamic_momentum.dynamic_score * self.w.w_dynamic_alpha
@@ -1654,7 +1856,6 @@ class QuantStockSelectionEngine:
         total_score = int(np.clip(round(raw_total), 5, 98))
         hist_df.iloc[-1, hist_df.columns.get_loc("select_score")] = total_score
 
-        # 綜合選股操作定位標籤
         if total_score >= 76 and dynamic_momentum.dynamic_score >= 62:
             act_tag, act_cls, act_desc = "🚀 優質主升首選", "badge-green", "體質優良、未來成長看俏且動態資金點火，兼具攻守優勢"
         elif total_score >= 65 and static_quality.quality_score >= 68:
@@ -1713,7 +1914,330 @@ class QuantStockSelectionEngine:
 
 
 # =========================================================
-# UI 卡片渲染層（選股與體質優先排版）
+# v12.0 新增模組：ETF 潛力換股與持倉 DNA 逆向模仿引擎
+# =========================================================
+class ETFMimicPredictor:
+    """
+    支援兩種 ETF 未來 3～6 個月潛力入選預測引擎：
+    1. 被動式規則精算模擬（例如 0056）：鎖定高流動性權值股 -> 排除現有成分股 -> 估算未來一年預估殖利率排行
+    2. 主動式持倉 DNA 逆向模仿（例如 00981A、00403A）：萃取現有持股 6 維統計特徵 -> 尋找未持有但 DNA 高度相似 ＋ 投信潛伏建倉股
+    """
+
+    def __init__(self, core_engine: QuantStockSelectionEngine):
+        self.engine = core_engine
+
+    @staticmethod
+    def parse_ticker_set(raw_text: str) -> List[str]:
+        tokens = re.split(r"[,，\s\n;；]+", (raw_text or "").strip())
+        cleaned = [t.strip().upper().replace(".TW", "").replace(".TWO", "") for t in tokens if t.strip()]
+        return list(dict.fromkeys([c for c in cleaned if re.fullmatch(r"[0-9A-Z]{4,6}", c)]))
+
+    def extract_active_dna(
+        self,
+        holding_ids: List[str],
+        style_bias: str = "growth_tech",
+        status_callback=None,
+    ) -> ETFDnaProfile:
+        """從主動式 ETF 現有前 8~10 大持股中，自動萃取 6 維量化選股 DNA"""
+        sample_ids = holding_ids[:8]
+        q_list, d_list, f_list, pe_list, dy_list, beta_list = [], [], [], [], [], []
+
+        for idx, tid in enumerate(sample_ids):
+            if status_callback:
+                status_callback(f"🧬 正在逆向萃取目標 ETF 持股 DNA ({idx + 1}/{len(sample_ids)})：{tid} ...")
+            try:
+                r = self.engine.run_analysis(tid, lookback_days=20, fast_batch=True)
+                q_list.append(r.static_quality.quality_score)
+                d_list.append(r.dynamic_momentum.dynamic_score)
+                f_list.append(r.forward_outlook.outlook_score)
+                if r.static_quality.pe is not None and 0 < r.static_quality.pe < 120:
+                    pe_list.append(r.static_quality.pe)
+                if r.static_quality.div_yield_pct is not None and r.static_quality.div_yield_pct >= 0:
+                    dy_list.append(r.static_quality.div_yield_pct)
+                beta_list.append(r.dynamic_momentum.rolling_beta_60d)
+            except Exception:
+                continue
+
+        if not q_list:
+            # 備援預設風格 DNA
+            if style_bias == "growth_tech":
+                return ETFDnaProfile(
+                    sample_count=0, avg_quality=72.0, avg_dynamic=68.0, avg_outlook=72.0,
+                    median_pe=24.0, median_yield=2.2, median_beta=1.25,
+                    style_summary="預設高成長科技動能 DNA（高 ROE、高營收加速、積極型 Beta）",
+                )
+            return ETFDnaProfile(
+                sample_count=0, avg_quality=74.0, avg_dynamic=62.0, avg_outlook=66.0,
+                median_pe=18.0, median_yield=3.8, median_beta=1.00,
+                style_summary="預設均衡成長＋殖利率保護 DNA（穩健體質、合理 PE、攻守均衡）",
+            )
+
+        avg_q = round(float(np.mean(q_list)), 1)
+        avg_d = round(float(np.mean(d_list)), 1)
+        avg_f = round(float(np.mean(f_list)), 1)
+        med_pe = round(float(np.median(pe_list)), 1) if pe_list else (22.0 if style_bias == "growth_tech" else 17.0)
+        med_dy = round(float(np.median(dy_list)), 2) if dy_list else (2.2 if style_bias == "growth_tech" else 3.8)
+        med_beta = round(float(np.median(beta_list)), 2) if beta_list else 1.1
+
+        style_tags = []
+        if med_pe >= 22.0 or avg_f >= 66.0:
+            style_tags.append("高成長前瞻導向")
+        elif med_pe <= 16.0:
+            style_tags.append("低估值價值偏好")
+        if med_dy >= 3.8:
+            style_tags.append("重視現金殖利率保護")
+        if avg_d >= 62.0:
+            style_tags.append("偏好強勢動能與主流資金")
+        if med_beta >= 1.15:
+            style_tags.append("偏積極高彈性股")
+        elif med_beta <= 0.90:
+            style_tags.append("偏低波動防禦股")
+
+        summary = " ｜ ".join(style_tags) if style_tags else "均衡型多因子選股風格"
+        return ETFDnaProfile(
+            sample_count=len(q_list),
+            avg_quality=avg_q,
+            avg_dynamic=avg_d,
+            avg_outlook=avg_f,
+            median_pe=med_pe,
+            median_yield=med_dy,
+            median_beta=med_beta,
+            style_summary=summary,
+        )
+
+    @staticmethod
+    def pre_filter_candidates(
+        market_df: pd.DataFrame,
+        exclude_ids: List[str],
+        mode: str,
+        dna: Optional[ETFDnaProfile] = None,
+        scan_limit: int = 20,
+    ) -> List[str]:
+        """
+        【第一關漏斗快篩】
+        從全台股快照中剔除 ETF 已持有標的，依模式快速選出最具潛力的前 scan_limit 檔進入第二關深度精算。
+        """
+        excl_set = set(exclude_ids)
+        df = market_df[~market_df["stock_id"].isin(excl_set)].copy()
+        if df.empty:
+            return []
+
+        has_live_val = df["div_yield"].notna().sum() >= 30 and df["pe"].notna().sum() >= 30
+
+        if mode == "passive_0056":
+            # 0056 模擬：只從上市大中型高流動性股挑選（近似台灣 50 + 中型 100）
+            twse_only = df[df["market"].isin(["上市", "核心池"])].copy()
+            if len(twse_only) >= scan_limit:
+                df = twse_only
+
+            if has_live_val:
+                # 流動性優先取前 180 大成交值（近似市值前 150 大活躍股）
+                df = df.sort_values("trade_value", ascending=False).head(180)
+                # 基本獲利與高息初篩
+                filt = df[
+                    df["div_yield"].notna() & (df["div_yield"] >= 3.2)
+                    & df["pe"].notna() & (df["pe"] > 0) & (df["pe"] <= 28.0)
+                ].copy()
+                if len(filt) >= max(8, scan_limit // 2):
+                    df = filt
+                df["pre_rank"] = (
+                    df["div_yield"].fillna(0.0) * 1.5
+                    + np.log1p(df["trade_value"].clip(lower=0.0)) * 0.25
+                )
+                return df.sort_values("pre_rank", ascending=False)["stock_id"].head(scan_limit).tolist()
+            else:
+                return df["stock_id"].head(scan_limit).tolist()
+
+        # 主動式 ETF DNA 模式（涵蓋上市與上櫃高成長/主流股）
+        if has_live_val:
+            # 取全台股成交金額前 220 大活躍股（投信主動式 ETF 必須具備足夠流動性才能建倉）
+            df = df.sort_values("trade_value", ascending=False).head(220).copy()
+            target_pe = dna.median_pe if dna else 20.0
+            target_dy = dna.median_yield if dna else 2.5
+
+            # 排除明顯虧損股（PE <= 0）
+            profitable = df[df["pe"].notna() & (df["pe"] > 0) & (df["pe"] <= max(65.0, target_pe * 2.4))].copy()
+            if len(profitable) >= scan_limit:
+                df = profitable
+
+            pe_dist = (df["pe"].fillna(target_pe) - target_pe).abs() / max(target_pe, 10.0)
+            dy_dist = (df["div_yield"].fillna(target_dy) - target_dy).abs() / max(target_dy + 1.5, 3.0)
+            liq_rank = df["trade_value"].rank(pct=True)
+
+            df["pre_rank"] = liq_rank * 0.45 + np.exp(-pe_dist) * 0.35 + np.exp(-dy_dist) * 0.20
+            return df.sort_values("pre_rank", ascending=False)["stock_id"].head(scan_limit).tolist()
+
+        return df["stock_id"].head(scan_limit).tolist()
+
+    @staticmethod
+    def estimate_forward_yield(res: ComprehensiveStockResult) -> Optional[float]:
+        """推算個股『未來一年預估現金殖利率』"""
+        base_dy = res.static_quality.div_yield_pct
+        if base_dy is None or base_dy <= 0:
+            return None
+
+        growth_signals = []
+        if res.forward_outlook.implied_eps_growth_pct is not None:
+            growth_signals.append(res.forward_outlook.implied_eps_growth_pct / 100.0)
+        if res.forward_outlook.rev_accel_pct is not None:
+            growth_signals.append(res.forward_outlook.rev_accel_pct / 100.0)
+        elif res.static_quality.rev_growth_pct is not None:
+            growth_signals.append(res.static_quality.rev_growth_pct / 100.0)
+
+        if not growth_signals:
+            return round(base_dy, 2)
+
+        avg_g = float(np.clip(np.mean(growth_signals), -0.25, 0.35))
+        # 配息通常反應獲利增幅的 65%（保守係數）
+        est_y = base_dy * (1.0 + avg_g * 0.65)
+        return round(float(np.clip(est_y, 0.5, 16.0)), 2)
+
+    @staticmethod
+    def compute_dna_similarity(res: ComprehensiveStockResult, dna: ETFDnaProfile) -> float:
+        """計算個股與主動式 ETF 持股 DNA 的 6 維加權相似度 (0~100%)"""
+        q = res.static_quality
+        d = res.dynamic_momentum
+        f = res.forward_outlook
+
+        # 體質、動能、前瞻採「不低於 DNA 基準即高分，越強越好」的單向＋雙向混合評分
+        sim_q = 100.0 if q.quality_score >= dna.avg_quality else max(25.0, 100.0 - (dna.avg_quality - q.quality_score) * 2.2)
+        sim_d = 100.0 if d.dynamic_score >= dna.avg_dynamic else max(25.0, 100.0 - (dna.avg_dynamic - d.dynamic_score) * 2.0)
+        sim_f = 100.0 if f.outlook_score >= dna.avg_outlook else max(25.0, 100.0 - (dna.avg_outlook - f.outlook_score) * 2.2)
+
+        pe_val = q.pe if (q.pe is not None and q.pe > 0) else dna.median_pe
+        pe_diff_ratio = abs(pe_val - dna.median_pe) / max(dna.median_pe, 12.0)
+        sim_pe = float(np.exp(-pe_diff_ratio * 1.1) * 100.0)
+
+        dy_val = q.div_yield_pct if q.div_yield_pct is not None else dna.median_yield
+        dy_diff = abs(dy_val - dna.median_yield) / max(dna.median_yield + 2.0, 3.5)
+        sim_dy = float(np.exp(-dy_diff * 0.9) * 100.0)
+
+        beta_diff = abs(d.rolling_beta_60d - dna.median_beta)
+        sim_beta = float(np.exp(-beta_diff * 1.2) * 100.0)
+
+        weighted_sim = (
+            sim_q * 0.22
+            + sim_d * 0.24
+            + sim_f * 0.24
+            + sim_pe * 0.14
+            + sim_dy * 0.08
+            + sim_beta * 0.08
+        )
+        return round(float(np.clip(weighted_sim, 10.0, 99.0)), 1)
+
+    def score_candidate(
+        self,
+        res: ComprehensiveStockResult,
+        mode: str,
+        dna: Optional[ETFDnaProfile] = None,
+    ) -> ETFPredictionCandidate:
+        q = res.static_quality
+        d = res.dynamic_momentum
+        f = res.forward_outlook
+        r = res.risk_control
+
+        est_yield = self.estimate_forward_yield(res)
+        reasons: List[str] = []
+
+        # 投信潛伏建倉訊號評分 (0~100)
+        trust_score = 45.0
+        trust_txt = "中性觀望"
+        if d.trust_consec_buy >= 4:
+            trust_score = 92.0
+            trust_txt = f"🔥 投信連買 {d.trust_consec_buy} 天"
+            reasons.append(f"投信連續買超 {d.trust_consec_buy} 天，本土機構已提前卡位")
+        elif d.trust_consec_buy >= 2:
+            trust_score = 78.0
+            trust_txt = f"💎 投信連買 {d.trust_consec_buy} 天"
+            reasons.append(f"投信近 {d.trust_consec_buy} 日持續買進，具機構建倉跡象")
+        elif d.trust_5d_net_lots is not None and d.trust_5d_net_lots > 200:
+            trust_score = 72.0
+            trust_txt = f"📈 投信5日買超 {d.trust_5d_net_lots:+.0f} 張"
+            reasons.append(f"投信近 5 日淨買超 {d.trust_5d_net_lots:+.0f} 張")
+        elif d.is_stealth_accum:
+            trust_score = 75.0
+            trust_txt = "🧲 土洋低檔吸納"
+            reasons.append(f"法人近 5 日低檔溫和吸納（佔量 {d.stealth_accum_pct:+.1f}%）")
+        elif d.trust_5d_net_lots is not None and d.trust_5d_net_lots < -300:
+            trust_score = 28.0
+            trust_txt = f"❄️ 投信調節 {d.trust_5d_net_lots:+.0f} 張"
+
+        if mode == "passive_0056":
+            # 0056 模式：預估未來殖利率 (45%) + 靜態體質穩定度 (25%) + 未來前瞻 (15%) + 籌碼風控 (15%)
+            y_val = est_yield if est_yield is not None else 0.0
+            yield_score = float(np.clip((y_val / 7.5) * 100.0, 5.0, 98.0))
+            if q.roe_pct is not None and q.roe_pct < 0:
+                yield_score *= 0.45  # 虧損防雷扣分
+
+            match = (
+                yield_score * 0.45
+                + q.quality_score * 0.25
+                + f.outlook_score * 0.15
+                + (r.risk_safety_score * 0.6 + trust_score * 0.4) * 0.15
+            )
+            match_int = int(np.clip(round(match), 10, 98))
+
+            if est_yield is not None:
+                reasons.insert(0, f"推算未來一年預估殖利率約 {est_yield:.2f}%（現有殖利率 {_fmt_num(q.div_yield_pct, '%')}）")
+            if q.roe_pct is not None and q.roe_pct >= 12.0:
+                reasons.append(f"獲利體質穩健 (ROE {q.roe_pct}%)，具持續高配息能力")
+            if f.rev_accel_pct is not None and f.rev_accel_pct >= 8.0:
+                reasons.append(f"近 3 月營收動能加速 ({f.rev_accel_pct:+.1f}%)，有利明年股利成長")
+            if q.pe is not None and 0 < q.pe <= 16.0:
+                reasons.append(f"靜態本益比僅 {q.pe:.1f}x，具高息價值防禦力")
+
+            return ETFPredictionCandidate(
+                stock_id=res.symbol.split(".")[0],
+                display_name=res.display_name,
+                match_score=match_int,
+                primary_metric_label="預估未來殖利率",
+                primary_metric_val=f"{est_yield:.2f}%" if est_yield is not None else "N/A",
+                est_forward_yield=est_yield,
+                dna_similarity_pct=None,
+                trust_signal=trust_txt,
+                reasons=reasons[:4] if reasons else ["符合高流動性與穩健配息候選條件"],
+                analysis=res,
+            )
+
+        # 主動式 ETF DNA 模式（00981A / 00403A / 自訂）
+        assert dna is not None
+        dna_sim = self.compute_dna_similarity(res, dna)
+        growth_dyn = f.outlook_score * 0.50 + d.dynamic_score * 0.50
+
+        match = (
+            dna_sim * 0.40
+            + growth_dyn * 0.30
+            + trust_score * 0.20
+            + (q.quality_score * 0.5 + r.risk_safety_score * 0.5) * 0.10
+        )
+        match_int = int(np.clip(round(match), 10, 98))
+
+        reasons.insert(0, f"與目標 ETF 持股 DNA 高度吻合（6 維特徵相似度 {dna_sim:.1f}%）")
+        if f.implied_eps_growth_pct is not None and f.implied_eps_growth_pct >= 15.0:
+            reasons.append(f"預估未來一年獲利高成長 ({f.implied_eps_growth_pct:+.1f}%)，契合前瞻選股邏輯")
+        if f.rev_accel_pct is not None and f.rev_accel_pct >= 10.0:
+            reasons.append(f"近 3 月營收顯著加速 ({f.rev_accel_pct:+.1f}%)")
+        if d.rs_new_high_60d:
+            reasons.append("相對大盤強弱 (RS) 創 60 日新高，為主動資金青睞標的")
+        elif d.is_squeeze_breakout:
+            reasons.append("波動率壓縮後帶量突破，具備起漲點火特徵")
+
+        return ETFPredictionCandidate(
+            stock_id=res.symbol.split(".")[0],
+            display_name=res.display_name,
+            match_score=match_int,
+            primary_metric_label="持股 DNA 相似度",
+            primary_metric_val=f"{dna_sim:.1f}%",
+            est_forward_yield=est_yield,
+            dna_similarity_pct=dna_sim,
+            trust_signal=trust_txt,
+            reasons=reasons[:4],
+            analysis=res,
+        )
+
+
+# =========================================================
+# UI 卡片渲染層
 # =========================================================
 def _metric_tag(val, good_cond, bad_cond, good_txt: str, mid_txt: str, bad_txt: str, empty_txt: str = "無資料") -> str:
     if val is None or pd.isna(val):
@@ -1726,12 +2250,8 @@ def _metric_tag(val, good_cond, bad_cond, good_txt: str, mid_txt: str, bad_txt: 
 
 
 def render_hero_selection_card(res: ComprehensiveStockResult) -> None:
-    """渲染最頂部【綜合選股與體質總評】核心決策卡（四維權重一目了然）"""
     g_icon, g_label, g_col, g_cls = get_selection_grade(res.total_score)
-    q = res.static_quality
-    d = res.dynamic_momentum
-    f = res.forward_outlook
-    r = res.risk_control
+    q, d, f, r = res.static_quality, res.dynamic_momentum, res.forward_outlook, res.risk_control
 
     _render_html(
         f"""<div class="hero-card">
@@ -1772,7 +2292,6 @@ def render_hero_selection_card(res: ComprehensiveStockResult) -> None:
 
 
 def render_forward_outlook_card(f: ForwardOutlookReport) -> None:
-    """渲染【未來前瞻因子 (25%)】：個股成長預估 ＋ 美股科技/總經領先景氣"""
     eps_t = _metric_tag(f.implied_eps_growth_pct, lambda x: x >= 15, lambda x: x <= -5, "獲利看增", "平穩", "獲利下修", "無預估")
     tgt_t = _metric_tag(f.target_upside_pct, lambda x: x >= 15, lambda x: x <= -5, "具上檔空間", "合理", "超漲", "無外資追蹤")
     acc_t = _metric_tag(f.rev_accel_pct, lambda x: x >= 10, lambda x: x <= -5, "動能加速", "持平", "鈍化", "無資料")
@@ -1822,7 +2341,6 @@ def render_forward_outlook_card(f: ForwardOutlookReport) -> None:
 
 
 def render_static_quality_card(q: StaticQualityReport) -> None:
-    """渲染【靜態體質因子 (25%)】：財報護城河、獲利能力與估值安全邊際"""
     roe_t = _metric_tag(q.roe_pct, lambda x: x >= 15, lambda x: x < 5, "優異", "穩健", "偏弱")
     op_t = _metric_tag(q.op_margin_pct, lambda x: x >= 15, lambda x: x < 3, "高毛利", "普通", "偏薄")
     rev_t = _metric_tag(q.rev_growth_pct, lambda x: x >= 15, lambda x: x <= -10, "高成長", "平穩", "衰退")
@@ -1848,7 +2366,6 @@ def render_static_quality_card(q: StaticQualityReport) -> None:
 
 
 def render_dynamic_momentum_card(d: DynamicMomentumReport) -> None:
-    """渲染【動態因子 (30%)】：相對強弱 RS、波動率壓縮突破、法人資金流與籌碼結構"""
     rs_t = (
         '<span class="m-tag tag-good">創60日新高</span>' if d.rs_new_high_60d else
         _metric_tag(d.rs_vs_ma20_pct, lambda x: x >= 2.0, lambda x: x <= -3.0, "領先大盤", "同步大盤", "落後大盤")
@@ -1865,6 +2382,8 @@ def render_dynamic_momentum_card(d: DynamicMomentumReport) -> None:
     sig_html = "".join([f"<div>⚡ {s}</div>" for s in d.signals])
 
     badges = f'<span class="badge-purple">60日 Beta：{d.rolling_beta_60d:.2f}</span>'
+    if d.trust_consec_buy >= 3:
+        badges += f'<span class="badge-blue">🏦 投信連買 {d.trust_consec_buy} 日</span>'
     if d.downside_has_badge:
         badges += '<span class="badge-green">🛡️ 逆風抗跌認證</span>'
     if d.pain_status == "籌碼乾淨浮額少":
@@ -1909,7 +2428,6 @@ def render_dynamic_momentum_card(d: DynamicMomentumReport) -> None:
 
 
 def render_risk_control_card(r: RiskControlReport) -> None:
-    """渲染【風控安全因子 (20%)】與全球總經儀表快照"""
     s_icon, s_stat, s_col, s_cls = get_risk_light(r.sri_risk)
     m_icon, m_stat, m_col, m_cls = get_risk_light(r.mri_risk)
     ms = r.macro_snapshot
@@ -1944,8 +2462,74 @@ def render_risk_control_card(r: RiskControlReport) -> None:
     )
 
 
+def render_etf_dna_card(etf_name: str, dna: ETFDnaProfile) -> None:
+    """渲染主動式 ETF 逆向萃取出的 6 維選股 DNA 畫像卡片"""
+    src_txt = f"由目標 ETF 前 {dna.sample_count} 檔現有持股即時逆向學習" if dna.sample_count > 0 else "採用該風格預設 DNA 基準"
+    _render_html(
+        f"""<div class="hero-card">
+        <div class="card-title">🧬 【{etf_name}】萃取選股 DNA 畫像（{src_txt}）</div>
+        <div style="font-size:0.95rem; font-weight:600; color:#58a6ff; margin-top:4px;">{dna.style_summary}</div>
+        <div class="metric-grid" style="margin-top:12px;">
+            <div class="metric-box"><div class="m-label">目標體質均分</div><div class="m-val">{dna.avg_quality:.0f}</div></div>
+            <div class="metric-box"><div class="m-label">目標動能均分</div><div class="m-val">{dna.avg_dynamic:.0f}</div></div>
+            <div class="metric-box"><div class="m-label">目標前瞻均分</div><div class="m-val">{dna.avg_outlook:.0f}</div></div>
+            <div class="metric-box"><div class="m-label">偏好本益比</div><div class="m-val">{dna.median_pe:.1f}x</div></div>
+            <div class="metric-box"><div class="m-label">偏好殖利率</div><div class="m-val">{dna.median_yield:.1f}%</div></div>
+            <div class="metric-box"><div class="m-label">波動性格 Beta</div><div class="m-val">{dna.median_beta:.2f}</div></div>
+        </div>
+        </div>"""
+    )
+
+
+def render_etf_prediction_card(rank: int, cand: ETFPredictionCandidate) -> None:
+    """渲染單檔 ETF 未來 3～6 個月潛力入選預測卡"""
+    a = cand.analysis
+    tgt_pct = (a.target_p / a.close - 1.0) * 100.0
+    m_col = "#3fb950" if cand.match_score >= 75 else ("#58a6ff" if cand.match_score >= 64 else "#e3b341")
+    reasons_html = "".join([f"<div>🎯 {rs}</div>" for rs in cand.reasons])
+
+    _render_html(
+        f"""<div class="etf-pick-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>
+                <span class="badge-green" style="font-size:0.85rem;">TOP {rank}</span>
+                <span style="font-size:1.25rem; font-weight:700; color:#f0f6fc; margin-left:4px;">{cand.display_name}</span>
+                <span class="{a.action_badge_cls}" style="margin-left:6px;">{a.action_tag}</span>
+            </div>
+            <div style="text-align:right;">
+                <span style="font-size:0.78rem; color:#8b949e;">入選契合度</span>
+                <span style="font-size:1.45rem; font-weight:700; color:{m_col}; margin-left:4px;">{cand.match_score}</span>
+                <span style="font-size:0.85rem; color:#8b949e;">/ 100</span>
+            </div>
+        </div>
+        <div class="metric-grid" style="margin-top:10px;">
+            <div class="metric-box">
+                <div class="m-label">{cand.primary_metric_label}</div>
+                <div class="m-val" style="color:#3fb950;">{cand.primary_metric_val}</div>
+            </div>
+            <div class="metric-box">
+                <div class="m-label">綜合選股總分</div>
+                <div class="m-val" style="color:#58a6ff;">{a.total_score}</div>
+            </div>
+            <div class="metric-box">
+                <div class="m-label">投信籌碼訊號</div>
+                <div class="m-val" style="font-size:0.85rem;">{cand.trust_signal}</div>
+            </div>
+            <div class="metric-box">
+                <div class="m-label">收盤 / 觀察買點</div>
+                <div class="m-val" style="font-size:0.88rem;">{a.close:.1f} / {a.entry_zone_low:.1f}~{a.entry_zone_high:.1f}</div>
+            </div>
+            <div class="metric-box">
+                <div class="m-label">波段目標 / 防守</div>
+                <div class="m-val" style="font-size:0.88rem;">{a.target_p:.1f} ({tgt_pct:+.1f}%) / {a.stop_p:.1f}</div>
+            </div>
+        </div>
+        <div class="health-list">{reasons_html}</div>
+        </div>"""
+    )
+
+
 def render_dark_chart(res: ComprehensiveStockResult) -> None:
-    """繪製雙層深色互動圖表：上層為股價、20日VWAP與操作價位線；下層為選股綜合評分與風控風險走勢"""
     df = res.hist_df
     fig = make_subplots(
         rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.07, row_heights=[0.62, 0.38]
@@ -1979,7 +2563,7 @@ def render_dark_chart(res: ComprehensiveStockResult) -> None:
 
 
 # =========================================================
-# 側邊欄：FinMind Token 與 v11.0 選股權重說明
+# 側邊欄：FinMind Token 與 v12.0 模型說明
 # =========================================================
 with st.sidebar:
     st.markdown("### ⚙️ 系統設定與權重說明")
@@ -1990,22 +2574,31 @@ with st.sidebar:
         help="若遇到免費限流，可至 finmindtrade.com 免費申請 Token 填入。",
     )
     st.caption(
-        "v11.0 選股與體質優先權重：\n"
+        "v12.0 核心權重架構：\n"
         "• 🏛️ 靜態體質因子：25%（ROE、營益率、營收成長、PE、殖利率）\n"
-        "• ⚡ 動態動能因子：30%（RS相對大盤強弱、ATR壓縮突破、法人吸納）\n"
+        "• ⚡ 動態動能因子：30%（RS相對大盤、ATR壓縮突破、法人吸納、投信連買）\n"
         "• 🔮 未來前瞻因子：25%（Forward PE 獲利預估、目標價空間、營收加速 + 美股費半/納指/債/金/油/BTC領先指標）\n"
-        "• 🛡️ 風控安全邊際：20%（個股下行風險與總經系統風險）"
+        "• 🛡️ 風控安全邊際：20%（個股下行風險與總經系統風險）\n\n"
+        "v12.0 新增功能：\n"
+        "• 🎯 ETF 潛力換股預測（兩階段漏斗架構，支援 0056 規則模擬與 00981A / 00403A 主動式持倉 DNA 逆向模仿）"
     )
 
 
 # =========================================================
-# 主介面：雙分頁（單股深度選股體質診斷 / 多股批量選股排行）
+# 主介面：三分頁（單股診斷 / 多股排行 / ETF 潛力換股預測）
 # =========================================================
-st.markdown("## 🚀 台股量化選股與體質分析引擎 v11.0")
-tab1, tab2 = st.tabs(["🔍 單股體質與前瞻診斷", "🏆 多股批量選股排行"])
+st.markdown("## 🚀 台股量化選股與 ETF 潛力預測引擎 v12.0")
+tab1, tab2, tab3 = st.tabs([
+    "🔍 單股體質與前瞻診斷",
+    "🏆 多股批量選股排行",
+    "🎯 ETF 潛力換股預測",
+])
 engine = QuantStockSelectionEngine()
+etf_predictor = ETFMimicPredictor(engine)
 
+# ---------------------------------------------------------
 # 分頁 1：單股體質與前瞻診斷
+# ---------------------------------------------------------
 with tab1:
     col_in, col_btn = st.columns([3, 1.2])
     with col_in:
@@ -2032,10 +2625,8 @@ with tab1:
                     f"基準日：{res.date} ｜ 收盤價：{res.close} 元 ｜ 籌碼資料：{res.stk_note}"
                 )
 
-                # 1. 最核心：綜合選股與體質總評卡
                 render_hero_selection_card(res)
 
-                # 2. 操作價位區間參考（布局區間 / 波段目標價 / 風控防守價）
                 c1, c2, c3 = st.columns(3)
                 with c1:
                     _render_html(
@@ -2062,7 +2653,6 @@ with tab1:
                         </div>"""
                     )
 
-                # 3. 依序展示：未來前瞻 (25%) -> 動態動能 (30%) -> 靜態體質 (25%) -> 風控與總經 (20%)
                 render_forward_outlook_card(res.forward_outlook)
                 render_dynamic_momentum_card(res.dynamic_momentum)
                 render_static_quality_card(res.static_quality)
@@ -2072,7 +2662,9 @@ with tab1:
             except Exception as e:
                 st.error(f"分析失敗：{e}")
 
-# 分頁 2：多股批量選股排行（自動依選股總分由高到低排序）
+# ---------------------------------------------------------
+# 分頁 2：多股批量選股排行
+# ---------------------------------------------------------
 with tab2:
     batch_input = st.text_area(
         "輸入候選股票代號（支援逗號、空白或換行分隔，自動依綜合選股總分排序）",
@@ -2101,6 +2693,8 @@ with tab2:
                         tags.append("🔥壓縮突破")
                     if r.dynamic_momentum.is_stealth_accum:
                         tags.append("💎法人吸納")
+                    if r.dynamic_momentum.trust_consec_buy >= 3:
+                        tags.append(f"🏦投信連買{r.dynamic_momentum.trust_consec_buy}日")
                     if r.dynamic_momentum.rs_new_high_60d:
                         tags.append("📈RS創高")
                     if r.dynamic_momentum.downside_has_badge:
@@ -2145,7 +2739,148 @@ with tab2:
             prog.empty()
             status_txt.empty()
             res_df = pd.DataFrame(rows).sort_values("_sort_score", ascending=False).drop(columns=["_sort_score"])
-            st.session_state["batch_results_v11"] = res_df
+            st.session_state["batch_results_v12"] = res_df
 
-    if "batch_results_v11" in st.session_state and not st.session_state["batch_results_v11"].empty:
-        st.dataframe(st.session_state["batch_results_v11"], use_container_width=True, hide_index=True)
+    if "batch_results_v12" in st.session_state and not st.session_state["batch_results_v12"].empty:
+        st.dataframe(st.session_state["batch_results_v12"], use_container_width=True, hide_index=True)
+
+# ---------------------------------------------------------
+# 分頁 3：ETF 潛力換股預測（0056 規則模擬 / 00981A、00403A 主動式 DNA 模仿）
+# ---------------------------------------------------------
+with tab3:
+    st.markdown("### 🎯 模擬 ETF 選股邏輯：預測未來 3～6 個月潛力入選股")
+    selected_preset_name = st.selectbox(
+        "選擇欲模擬模仿的目標 ETF 模型",
+        options=list(ETF_PRESETS.keys()),
+    )
+    preset = ETF_PRESETS[selected_preset_name]
+    st.info(f"**模型邏輯**：{preset['desc']}\n\n**預測視窗**：{preset['horizon']}")
+
+    col_p1, col_p2 = st.columns(2)
+    with col_p1:
+        top_k = st.slider("輸出潛力預測檔數", min_value=1, max_value=5, value=5, step=1)
+    with col_p2:
+        scan_depth = st.select_slider(
+            "第二關深度精算規模（越大越廣，耗時略增）",
+            options=[12, 18, 25],
+            value=18,
+            help="第一關先從全台股快篩，再取前 N 檔進行完整前瞻、籌碼與投信買盤深度精算。",
+        )
+
+    holdings_label = (
+        "目標 ETF 目前現有成分股（將自動排除，避免重複推薦已持有標的）"
+        if preset["mode"] == "passive_0056"
+        else "目標 ETF 目前前 10～15 大持股（將作為『DNA 學習範本』並同步排除）"
+    )
+    holdings_text = st.text_area(
+        holdings_label,
+        value=preset["default_holdings"],
+        height=88,
+        key=f"holdings_{selected_preset_name}",
+        help="可隨時從投信官網複製最新持股代號貼上，系統會即時依最新持股重新學習 DNA 並排除已持有股。",
+    )
+
+    extra_pool_text = st.text_input(
+        "額外強制納入評估的口袋名單（選填，逗號分隔）",
+        value="",
+        placeholder="例如：2383, 6274, 3324（想測試特定個股被這檔 ETF 相中的機率可填此欄）",
+    )
+
+    if st.button("🚀 啟動兩階段漏斗預測（推測未來 3～6 個月入選名單）", type="primary", use_container_width=True):
+        holding_ids = etf_predictor.parse_ticker_set(holdings_text)
+        extra_ids = etf_predictor.parse_ticker_set(extra_pool_text)
+        extra_ids = [x for x in extra_ids if x not in set(holding_ids)]
+
+        status_box = st.empty()
+        prog_bar = st.progress(0)
+
+        # 第一關：全市場即時批次快篩
+        status_box.caption("📡 [第一階段] 正在向證交所／櫃買中心批次擷取全台股估值與流動性快照...")
+        market_df, snap_msg = fetch_tw_market_snapshot()
+        prog_bar.progress(0.15)
+
+        dna_profile: Optional[ETFDnaProfile] = None
+        if preset["mode"] == "active_dna":
+            dna_profile = etf_predictor.extract_active_dna(
+                holding_ids=holding_ids,
+                style_bias=preset.get("style_bias", "growth_tech"),
+                status_callback=lambda m: status_box.caption(m),
+            )
+        prog_bar.progress(0.38)
+
+        # 從全市場漏斗選出候選決選池
+        shortlist = etf_predictor.pre_filter_candidates(
+            market_df=market_df,
+            exclude_ids=holding_ids,
+            mode=preset["mode"],
+            dna=dna_profile,
+            scan_limit=scan_depth,
+        )
+        # 合併使用者額外指定的口袋名單
+        final_pool = list(dict.fromkeys(extra_ids + shortlist))[: max(scan_depth, len(extra_ids) + 8)]
+
+        candidates: List[ETFPredictionCandidate] = []
+        total_eval = max(len(final_pool), 1)
+        for idx, tid in enumerate(final_pool):
+            status_box.caption(f"🔬 [第二階段深度精算] ({idx + 1}/{len(final_pool)}) 評估候選股 {tid} 前瞻動能與投信買盤...")
+            try:
+                res_item = engine.run_analysis(tid, lookback_days=25, fast_batch=True)
+                cand = etf_predictor.score_candidate(res_item, mode=preset["mode"], dna=dna_profile)
+                candidates.append(cand)
+            except Exception:
+                pass
+            prog_bar.progress(0.38 + 0.62 * ((idx + 1) / total_eval))
+
+        prog_bar.empty()
+        status_box.empty()
+
+        candidates.sort(key=lambda x: (x.match_score, x.analysis.total_score), reverse=True)
+        st.session_state["etf_pred_result"] = {
+            "etf_name": selected_preset_name,
+            "mode": preset["mode"],
+            "snap_msg": snap_msg,
+            "excluded_cnt": len(holding_ids),
+            "evaluated_cnt": len(candidates),
+            "dna": dna_profile,
+            "top_picks": candidates[:top_k],
+            "all_candidates": candidates,
+        }
+
+    # 呈現預測結果
+    if "etf_pred_result" in st.session_state:
+        pred = st.session_state["etf_pred_result"]
+        st.caption(
+            f"資料來源：{pred['snap_msg']} ｜ 已排除現有持股 {pred['excluded_cnt']} 檔 ｜ 完成深度精算 {pred['evaluated_cnt']} 檔"
+        )
+
+        if pred["dna"] is not None:
+            render_etf_dna_card(pred["etf_name"], pred["dna"])
+
+        top_picks: List[ETFPredictionCandidate] = pred["top_picks"]
+        if not top_picks:
+            st.warning("本次掃描未找到足夠有效候選股，請確認網路連線或減少排除清單後重試。")
+        else:
+            st.markdown(f"#### 🏆 預測未來 3～6 個月最可能入選名單（Top {len(top_picks)}）")
+            for rank_i, cand in enumerate(top_picks, start=1):
+                render_etf_prediction_card(rank_i, cand)
+
+            with st.expander("📋 查看本次深度決選池完整評比表"):
+                tbl_rows = []
+                for c in pred["all_candidates"]:
+                    a = c.analysis
+                    tbl_rows.append(
+                        {
+                            "標的": c.display_name,
+                            "入選契合度": c.match_score,
+                            c.primary_metric_label: c.primary_metric_val,
+                            "綜合選股總分": a.total_score,
+                            "靜態體質": a.static_quality.quality_score,
+                            "動態動能": a.dynamic_momentum.dynamic_score,
+                            "未來前瞻": a.forward_outlook.outlook_score,
+                            "風控安全": a.risk_control.risk_safety_score,
+                            "投信訊號": c.trust_signal,
+                            "收盤價": a.close,
+                            "觀察買點": f"{a.entry_zone_low:.1f}~{a.entry_zone_high:.1f}",
+                        }
+                    )
+                st.dataframe(pd.DataFrame(tbl_rows), use_container_width=True, hide_index=True)
