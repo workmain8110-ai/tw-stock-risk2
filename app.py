@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import html as html_lib
 import logging
 import re
 import time
@@ -26,7 +27,7 @@ logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 # 頁面基本設定與黑底質感 CSS（選股與體質分析優先排版）
 # =========================================================
 st.set_page_config(
-    page_title="台股量化選股、績優價值 Top 10 與 ETF 預測引擎 v13.0",
+    page_title="台股量化選股、10日績優價值 Top 10 與診斷報告引擎 v14.0",
     page_icon="🚀",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -69,6 +70,16 @@ _render_html(
         background: linear-gradient(145deg, #161b22 0%, #111b28 100%);
         border: 1px solid #58a6ff66;
         border-radius: 12px;
+        padding: 15px 18px;
+        margin-bottom: 12px;
+    }
+    .advice-card {
+        background: linear-gradient(145deg, #161b22 0%, #171d29 100%);
+        border-left: 4px solid #58a6ff;
+        border-top: 1px solid #30363d;
+        border-right: 1px solid #30363d;
+        border-bottom: 1px solid #30363d;
+        border-radius: 10px;
         padding: 15px 18px;
         margin-bottom: 12px;
     }
@@ -398,6 +409,34 @@ class RiskControlReport:
 
 
 @dataclass
+class TenDayWindowMetrics:
+    """【前 10 個交易日整體評估】聚合近 10 日價格走勢、風控穩定度與籌碼動向（取代單日雜訊）"""
+    ret_10d_pct: Optional[float] = None
+    avg_select_score_10d: float = 50.0
+    avg_sri_risk_10d: float = 50.0
+    above_vwap_days_10d: int = 0
+    smart_10d_vol_ratio: Optional[float] = None
+    trust_10d_net_lots: Optional[float] = None
+    trust_10d_buy_days: int = 0
+    margin_10d_chg_pct: Optional[float] = None
+    cmf_10d: Optional[float] = None
+    chip_10d_score: int = 50
+    trend_10d_score: int = 50
+    summary_note: str = ""
+
+
+@dataclass
+class BriefDiagnosisAdvice:
+    """單股體質診斷之個人化簡短建議（依該股情境劇本與真實數據動態生成，避免千篇一律）"""
+    archetype_title: str
+    accent_color: str
+    one_liner: str
+    key_edge: str
+    main_bottleneck: str
+    action_playbook: str
+
+
+@dataclass
 class ComprehensiveStockResult:
     """綜合選股診斷完整輸出"""
     symbol: str
@@ -412,6 +451,8 @@ class ComprehensiveStockResult:
     dynamic_momentum: DynamicMomentumReport
     forward_outlook: ForwardOutlookReport
     risk_control: RiskControlReport
+    ten_day_metrics: TenDayWindowMetrics
+    brief_advice: BriefDiagnosisAdvice
     entry_zone_low: float
     entry_zone_high: float
     target_p: float
@@ -450,15 +491,19 @@ class ETFPredictionCandidate:
 
 @dataclass
 class ValueTopPick:
-    """當日績優價值佈局 Top 10 候選結果"""
+    """近 10 日多維評估｜績優價值佈局 Top 10 候選結果"""
     stock_id: str
     display_name: str
-    is_strict_qualified: bool       # 是否嚴格符合「績優價值佈局」全條件
+    is_strict_qualified: bool       # 是否嚴格符合「10日多維績優價值」全條件
     tier_badge: str                 # 狀態徽章文字
     tier_badge_cls: str             # 徽章 CSS 類別
-    quality_score: int              # 靜態體質分數（主排序依據）
-    total_score: int                # 綜合選股總分
-    highlights: List[str]           # 體質與價值亮點摘要
+    value_10d_score: int            # 10日多維綜合評分（體質30% + 10日籌碼25% + 未來前瞻25% + 10日趨勢風控20%）
+    quality_score: int              # 靜態體質分數
+    chip_10d_score: int             # 近 10 日籌碼健康分
+    outlook_score: int              # 未來前瞻因子分
+    trend_10d_score: int            # 近 10 日整體趨勢與穩健度分
+    total_score: int                # 當日綜合選股總分
+    highlights: List[str]           # 10日數據、籌碼與未來因子亮點摘要
     analysis: ComprehensiveStockResult
 
 
@@ -1640,6 +1685,326 @@ class QuantStockSelectionEngine:
 
         return entry_low, entry_high, target_p, stop_p
 
+    @staticmethod
+    def compute_ten_day_metrics(
+        work_df: pd.DataFrame,
+        hist_df: pd.DataFrame,
+    ) -> TenDayWindowMetrics:
+        """
+        聚合前 10 個交易日整體數據與籌碼（去除單日雜訊）：
+        - 價格與風控穩健度：10日報酬、10日均選股分、10日均SRI風險、10日站穩20日均價天數
+        - 10日整體籌碼：10日土洋法人買超佔量比、10日投信淨買超張數與買超天數、10日融資變動、10日CMF資金流
+        """
+        tail_w = work_df.tail(10)
+        tail_h = hist_df.tail(10)
+        last_w = work_df.iloc[-1]
+
+        ret_10d = _safe_float(last_w.get("stk_ret_10d"))
+        avg_sel_10d = round(float(tail_h["select_score"].mean()), 1) if not tail_h.empty else 50.0
+        avg_sri_10d = round(float(tail_h["sri_risk"].mean()), 1) if not tail_h.empty else 50.0
+
+        valid_vwap = tail_h["close"].notna() & tail_h["vwap_20"].notna()
+        above_vwap_days = int((tail_h.loc[valid_vwap, "close"] >= tail_h.loc[valid_vwap, "vwap_20"]).sum()) if valid_vwap.any() else 0
+        obs_days = max(int(valid_vwap.sum()), 1)
+
+        sm_10d = _safe_float(last_w.get("smart_10d_vol_ratio"))
+        tr_10d_lots = _safe_float(last_w.get("trust_10d_net_lots"))
+        tr_10d_buy_days = int(last_w.get("trust_10d_buy_days", 0)) if pd.notna(last_w.get("trust_10d_buy_days")) else 0
+        m_10d = _safe_float(last_w.get("margin_10d_chg_pct"))
+        cmf_10 = _safe_float(last_w.get("stk_cmf_10"))
+
+        # (A) 近 10 日籌碼健康分 (0~100)
+        c_score = 50.0
+        if sm_10d is not None:
+            c_score += float(np.clip(sm_10d * 2.6, -24.0, 26.0))
+            if tr_10d_buy_days >= 6:
+                c_score += 12.0
+            elif tr_10d_buy_days >= 4:
+                c_score += 7.0
+            elif tr_10d_buy_days == 0 and tr_10d_lots is not None and tr_10d_lots < -200:
+                c_score -= 9.0
+            if tr_10d_lots is not None and tr_10d_lots >= 500:
+                c_score += 6.0
+            if m_10d is not None:
+                if m_10d <= -3.0 and sm_10d >= 0.0:
+                    c_score += 8.0   # 融資減肥且法人偏買
+                elif m_10d >= 6.0 and sm_10d <= -1.5:
+                    c_score -= 13.0  # 融資暴增接刀、法人倒貨
+                elif m_10d >= 10.0:
+                    c_score -= 6.0
+        else:
+            # 無 FinMind 法人籌碼時改用 10 日 CMF 資金流與量能穩健度代理
+            if cmf_10 is not None:
+                c_score += float(np.clip(cmf_10 * 95.0, -25.0, 28.0))
+            if above_vwap_days >= 7:
+                c_score += 8.0
+            elif above_vwap_days <= 2:
+                c_score -= 8.0
+
+        chip_10d_int = int(np.clip(round(c_score), 10, 96))
+
+        # (B) 近 10 日整體趨勢與穩健度分 (0~100)
+        safety_10d = float(np.clip(100.0 - avg_sri_10d, 10.0, 95.0))
+        vwap_ratio_score = (above_vwap_days / obs_days) * 100.0
+        # 價值佈局偏好溫和上行或穩健盤整（-3% ~ +12%），避免近10日暴漲過熱（>18%）或急殺破底（<-10%）
+        if ret_10d is None:
+            ret_stab_score = 55.0
+        elif 0.0 <= ret_10d <= 10.0:
+            ret_stab_score = 84.0
+        elif -4.0 <= ret_10d < 0.0:
+            ret_stab_score = 72.0
+        elif 10.0 < ret_10d <= 18.0:
+            ret_stab_score = 68.0
+        elif ret_10d > 18.0:
+            ret_stab_score = 52.0  # 短線急漲乖離大，價值佈局不追高
+        elif -10.0 <= ret_10d < -4.0:
+            ret_stab_score = 48.0
+        else:
+            ret_stab_score = 30.0
+
+        trend_10d_raw = (
+            avg_sel_10d * 0.40
+            + safety_10d * 0.25
+            + vwap_ratio_score * 0.20
+            + ret_stab_score * 0.15
+        )
+        trend_10d_int = int(np.clip(round(trend_10d_raw), 10, 96))
+
+        parts = [f"近10日 {above_vwap_days}/{obs_days} 天站穩20日均價（10日漲跌 {_fmt_num(ret_10d, '%', signed=True)}）"]
+        if sm_10d is not None:
+            parts.append(f"10日土洋佔量 {sm_10d:+.1f}%")
+            if tr_10d_buy_days >= 1:
+                parts.append(f"投信買超 {tr_10d_buy_days} 天（淨 {tr_10d_lots:+.0f} 張）" if tr_10d_lots is not None else f"投信買超 {tr_10d_buy_days} 天")
+        elif cmf_10 is not None:
+            parts.append(f"10日資金流 CMF {cmf_10:+.2f}")
+        if m_10d is not None:
+            parts.append(f"10日融資 {m_10d:+.1f}%")
+
+        return TenDayWindowMetrics(
+            ret_10d_pct=round(ret_10d, 2) if ret_10d is not None else None,
+            avg_select_score_10d=avg_sel_10d,
+            avg_sri_risk_10d=avg_sri_10d,
+            above_vwap_days_10d=above_vwap_days,
+            smart_10d_vol_ratio=round(sm_10d, 1) if sm_10d is not None else None,
+            trust_10d_net_lots=round(tr_10d_lots, 0) if tr_10d_lots is not None else None,
+            trust_10d_buy_days=tr_10d_buy_days,
+            margin_10d_chg_pct=round(m_10d, 1) if m_10d is not None else None,
+            cmf_10d=round(cmf_10, 2) if cmf_10 is not None else None,
+            chip_10d_score=chip_10d_int,
+            trend_10d_score=trend_10d_int,
+            summary_note="；".join(parts),
+        )
+
+    @staticmethod
+    def generate_tailored_brief_advice(
+        close_p: float,
+        entry_low: float,
+        entry_high: float,
+        target_p: float,
+        stop_p: float,
+        q: StaticQualityReport,
+        d: DynamicMomentumReport,
+        f: ForwardOutlookReport,
+        r: RiskControlReport,
+        td: TenDayWindowMetrics,
+    ) -> BriefDiagnosisAdvice:
+        """
+        情境劇本式簡短建議引擎：
+        不套固定分數模板，而是依該股「靜態體質 × 未來前瞻 × 10日籌碼 × 價量位置 × 總經風險」
+        的真實結構矛盾與主導驅動力，產出 12 種差異化實戰劇本建議。
+        """
+        # 1) 自動挑出該股最具代表性的【最大優勢】（具體數據）
+        edge_candidates: List[Tuple[float, str]] = []
+        if q.roe_pct is not None and q.roe_pct >= 14.0:
+            edge_candidates.append((q.roe_pct * 1.3, f"高資本效率（ROE {q.roe_pct}%）"))
+        if q.op_margin_pct is not None and q.op_margin_pct >= 15.0:
+            edge_candidates.append((q.op_margin_pct * 1.1, f"本業護城河深厚（營益率 {q.op_margin_pct}%）"))
+        if f.implied_eps_growth_pct is not None and f.implied_eps_growth_pct >= 18.0:
+            edge_candidates.append((min(f.implied_eps_growth_pct, 80.0) * 0.9, f"未來一年獲利預期強增 {f.implied_eps_growth_pct:+.1f}%"))
+        if f.rev_accel_pct is not None and f.rev_accel_pct >= 10.0:
+            edge_candidates.append((f.rev_accel_pct * 1.4, f"近 3 月營收較年均加速 {f.rev_accel_pct:+.1f}%"))
+        if td.smart_10d_vol_ratio is not None and td.smart_10d_vol_ratio >= 3.0:
+            edge_candidates.append((td.smart_10d_vol_ratio * 4.0, f"近 10 日法人積極吸納（買超佔量 {td.smart_10d_vol_ratio:+.1f}%）"))
+        if td.trust_10d_buy_days >= 5:
+            edge_candidates.append((td.trust_10d_buy_days * 4.5, f"近 10 日投信買超達 {td.trust_10d_buy_days} 天"))
+        if q.div_yield_pct is not None and q.div_yield_pct >= 4.2:
+            edge_candidates.append((q.div_yield_pct * 5.0, f"高殖利率下檔緩衝（{q.div_yield_pct:.1f}%）"))
+        if q.pe is not None and 0 < q.pe <= 15.0:
+            edge_candidates.append(((20.0 - q.pe) * 3.0, f"估值偏低具安全邊際（PE {q.pe:.1f}x）"))
+        if d.rs_new_high_60d:
+            edge_candidates.append((32.0, "相對大盤強弱 (RS) 創 60 日新高"))
+        if d.downside_has_badge:
+            edge_candidates.append((26.0, "具備大盤重挫逆風抗跌護盤屬性"))
+        edge_candidates.sort(key=lambda x: x[0], reverse=True)
+        key_edge = "、".join([x[1] for x in edge_candidates[:2]]) if edge_candidates else "各項指標無明顯短板，維持穩健中性表現"
+
+        # 2) 自動揪出該股當下【最大瓶頸／牽制】（具體數據）
+        bottlenecks: List[Tuple[float, str]] = []
+        if td.smart_10d_vol_ratio is not None and td.smart_10d_vol_ratio <= -2.5:
+            bottlenecks.append((abs(td.smart_10d_vol_ratio) * 4.5, f"近 10 日法人持續調節（賣超佔量 {td.smart_10d_vol_ratio:+.1f}%）"))
+        if td.margin_10d_chg_pct is not None and td.margin_10d_chg_pct >= 6.0 and d.pain_status == "籌碼擁擠預警":
+            bottlenecks.append((35.0, f"近 10 日融資增 {td.margin_10d_chg_pct:+.1f}% 且均價上檔套牢重"))
+        if q.pe is not None and q.pe >= 35.0:
+            bottlenecks.append(((q.pe - 20.0) * 1.2, f"靜態本益比偏高（{q.pe:.1f}x），對獲利增速容錯率低"))
+        if f.implied_eps_growth_pct is not None and f.implied_eps_growth_pct <= -5.0:
+            bottlenecks.append((abs(f.implied_eps_growth_pct) * 2.0, f"市場預估未來獲利恐衰退 {f.implied_eps_growth_pct:+.1f}%"))
+        if f.rev_accel_pct is not None and f.rev_accel_pct <= -6.0:
+            bottlenecks.append((abs(f.rev_accel_pct) * 2.2, f"近 3 月營收動能鈍化（較年均 {f.rev_accel_pct:+.1f}%）"))
+        if r.mri_risk >= 62 and d.rolling_beta_60d >= 1.15:
+            bottlenecks.append((30.0, f"高 Beta（{d.rolling_beta_60d:.2f}）遇大盤風險偏高（MRI {r.mri_risk}），易受系統震盪放大"))
+        if d.rs_vs_ma20_pct is not None and d.rs_vs_ma20_pct <= -2.5:
+            bottlenecks.append((abs(d.rs_vs_ma20_pct) * 4.0, f"相對大盤明顯落後（RS 弱於月均 {d.rs_vs_ma20_pct:+.1f}%）"))
+        if td.ret_10d_pct is not None and td.ret_10d_pct >= 14.0:
+            bottlenecks.append((td.ret_10d_pct * 1.8, f"近 10 日急漲 {td.ret_10d_pct:+.1f}%，短線乖離拉大不宜盲目追高"))
+        if f.target_upside_pct is not None and f.target_upside_pct <= -3.0:
+            bottlenecks.append((22.0, f"現價已逼近或超過外資目標價（空間 {f.target_upside_pct:+.1f}%）"))
+        if q.roe_pct is not None and q.roe_pct < 3.0:
+            bottlenecks.append((28.0, f"基本面獲利能力偏弱（ROE {q.roe_pct}%）"))
+        bottlenecks.sort(key=lambda x: x[0], reverse=True)
+        main_bottleneck = bottlenecks[0][1] if bottlenecks else "目前暫無重大結構性警訊，主要留意大盤量能與均線支撐"
+
+        # 3) 依真實因子組合指派 12 種差異化實戰劇本（絕不千篇一律）
+        is_good_fund = q.quality_score >= 68
+        is_strong_fwd = f.outlook_score >= 65
+        is_weak_fwd = f.outlook_score < 50
+        is_strong_chip_10d = td.chip_10d_score >= 62
+        is_weak_chip_10d = td.chip_10d_score <= 42
+        is_high_pe = q.pe is not None and q.pe >= 32.0
+        is_low_pe_or_high_dy = (q.pe is not None and 0 < q.pe <= 16.0) or (q.div_yield_pct is not None and q.div_yield_pct >= 4.2)
+
+        # 劇本 1：基本面優異但 10 日籌碼背離
+        if is_good_fund and is_strong_fwd and (is_weak_chip_10d or d.dynamic_score <= 45):
+            return BriefDiagnosisAdvice(
+                archetype_title="⚠️ 好公司遇籌碼背離｜耐心等止賣",
+                accent_color="#e3b341",
+                one_liner=f"財報與未來展望都很漂亮，但近 10 日大戶資金並不買單（10日籌碼僅 {td.chip_10d_score} 分），好公司不等於現在就是好買點。",
+                key_edge=key_edge,
+                main_bottleneck=main_bottleneck,
+                action_playbook=f"別急著左側接刀，先放入觀察清單；等 10 日法人由賣轉買且股價穩站 20 日均價之上，再於 {entry_low:.1f}~{entry_high:.1f} 元分批切入。",
+            )
+
+        # 劇本 2：看似便宜高息但未來轉弱（價值陷阱警戒）
+        if is_low_pe_or_high_dy and is_weak_fwd and (f.rev_accel_pct is not None and f.rev_accel_pct <= -5.0):
+            return BriefDiagnosisAdvice(
+                archetype_title="🕳️ 慎防低估值價值陷阱｜獲利恐下修",
+                accent_color="#ff7b72",
+                one_liner=f"帳面本益比或殖利率看起來很誘人，但近 3 月營收動能已轉為負值（{f.rev_accel_pct:+.1f}%），過去配息不代表明年能維持。",
+                key_edge=key_edge,
+                main_bottleneck=main_bottleneck,
+                action_playbook=f"切忌只看殖利率就重倉抄底；若已持有建議以 {stop_p:.1f} 元作紀律防守，空手者先等月營收重新翻正再評估。",
+            )
+
+        # 劇本 3：波動率壓縮＋浮額洗淨蓄勢突破
+        if d.is_squeeze_breakout or (d.vol_squeeze_ratio is not None and d.vol_squeeze_ratio <= 0.80 and td.chip_10d_score >= 55 and td.above_vwap_days_10d >= 6):
+            state_txt = "剛完成波動壓縮並帶量點火" if d.is_squeeze_breakout else f"波動率已高度收斂（ATR 壓縮比 {d.vol_squeeze_ratio:.2f}x）"
+            return BriefDiagnosisAdvice(
+                archetype_title="🔥 壓縮蓄勢起漲型｜卡位表態波段",
+                accent_color="#3fb950",
+                one_liner=f"籌碼經過沉澱且 {state_txt}，近 10 日有 {td.above_vwap_days_10d} 天穩守 20 日均價，屬於下檔有限、上檔具爆發力的典型結構。",
+                key_edge=key_edge,
+                main_bottleneck=main_bottleneck,
+                action_playbook=f"可沿 {entry_low:.1f}~{entry_high:.1f} 元建立基本部位，後續緊盯放量續航力；波段目標先看 {target_p:.1f} 元，跌破 {stop_p:.1f} 元則果斷停損。",
+            )
+
+        # 劇本 4：體質＋前瞻＋10日籌碼三共振主升首選
+        if is_good_fund and is_strong_fwd and is_strong_chip_10d and d.dynamic_score >= 60:
+            chase_warn = "但近 10 日已急拉，別在紅 K 頂端追價" if (td.ret_10d_pct is not None and td.ret_10d_pct >= 10.0) else "目前仍處於健康推進節奏"
+            return BriefDiagnosisAdvice(
+                archetype_title="🚀 體質前瞻籌碼三共振｜主升段核心",
+                accent_color="#3fb950",
+                one_liner=f"靜態護城河（{q.quality_score}分）、未來前瞻（{f.outlook_score}分）與近 10 日籌碼（{td.chip_10d_score}分）同步多頭排列，{chase_warn}。",
+                key_edge=key_edge,
+                main_bottleneck=main_bottleneck,
+                action_playbook=f"逢盤中回測 {entry_low:.1f}~{entry_high:.1f} 元或 20 日均價分批布局，中段看 {target_p:.1f} 元，只要未破 {stop_p:.1f} 元可抱波段。",
+            )
+
+        # 劇本 5：高估值靠高成長撐腰型
+        if is_high_pe and (is_strong_fwd or (f.implied_eps_growth_pct is not None and f.implied_eps_growth_pct >= 20.0)):
+            return BriefDiagnosisAdvice(
+                archetype_title="⚡ 高估值成長股｜用未來獲利換空間",
+                accent_color="#d2a8ff",
+                one_liner=f"靜態 PE 達 {q.pe:.1f}x 並不便宜，市場買的是未來獲利大幅成長的想像空間，這類標的漲勢凌厲但回檔也快。",
+                key_edge=key_edge,
+                main_bottleneck=main_bottleneck,
+                action_playbook=f"屬成長動能配置而非存股標的，嚴控單檔倉位；每月開營收必須確認續強，操作上以 {stop_p:.1f} 元為嚴格停損防線。",
+            )
+
+        # 劇本 6：低估高息護城河｜收息防禦配置
+        if is_good_fund and is_low_pe_or_high_dy and d.rolling_beta_60d <= 1.05:
+            return BriefDiagnosisAdvice(
+                archetype_title="💎 低估高息護城河｜穩健價值佈局",
+                accent_color="#58a6ff",
+                one_liner=f"估值具安全邊際且 Beta 僅 {d.rolling_beta_60d:.2f}，別期待它天天飆漲，它的價值在於震盪盤抗跌與逢低布局的高勝率。",
+                key_edge=key_edge,
+                main_bottleneck=main_bottleneck,
+                action_playbook=f"適合趁大盤回檔時在 {entry_low:.1f}~{entry_high:.1f} 元分批低接、賺均值回歸與股息；波段滿足點看 {target_p:.1f} 元即可分批調節。",
+            )
+
+        # 劇本 7：純資金動能博弈（體質普通但短線很飆）
+        if q.quality_score < 62 and d.dynamic_score >= 66:
+            return BriefDiagnosisAdvice(
+                archetype_title="🎭 純資金動能博弈｜賺波段不長抱",
+                accent_color="#d2a8ff",
+                one_liner=f"這檔目前走的是籌碼與題材動能（動態 {d.dynamic_score} 分），而非財報基本面（體質 {q.quality_score} 分），適合短打順勢操作。",
+                key_edge=key_edge,
+                main_bottleneck=main_bottleneck,
+                action_playbook=f"只用機動資金順勢操作、不談戀愛；獲利接近 {target_p:.1f} 元分批落袋，一旦跌破 {stop_p:.1f} 元或法人轉賣立刻退場。",
+            )
+
+        # 劇本 8：大盤逆風壓抑高 Beta 好股
+        if (is_good_fund or is_strong_fwd) and r.mri_risk >= 62 and d.rolling_beta_60d >= 1.15:
+            return BriefDiagnosisAdvice(
+                archetype_title="🌊 系統逆風拖累好股｜拉寬分批間距",
+                accent_color="#e3b341",
+                one_liner=f"個股本身體質不差，但受大盤系統風險（MRI {r.mri_risk}）與高 Beta（{d.rolling_beta_60d:.2f}）雙重放大，短線容易跟著大盤洗刷。",
+                key_edge=key_edge,
+                main_bottleneck=main_bottleneck,
+                action_playbook=f"先縮減單次買進張數、拉寬買進間距至 {entry_low:.1f} 元附近再慢慢接，並同步觀察美債、費半與 VIX 是否降溫。",
+            )
+
+        # 劇本 9：逆風抗跌主力鎖碼型
+        if d.downside_has_badge and td.above_vwap_days_10d >= 7:
+            return BriefDiagnosisAdvice(
+                archetype_title="🛡️ 逆風抗跌鎖碼股｜震盪盤避風港",
+                accent_color="#3fb950",
+                one_liner=f"大盤重挫時展現明顯抗跌韌性，且近 10 日有 {td.above_vwap_days_10d} 天站穩 20 日均價，顯示特定大戶籌碼相當安定。",
+                key_edge=key_edge,
+                main_bottleneck=main_bottleneck,
+                action_playbook=f"適合做為投資組合的防禦兼進攻核心；回測 {entry_low:.1f}~{entry_high:.1f} 元不破即可續抱或加碼，防守價看 {stop_p:.1f} 元。",
+            )
+
+        # 劇本 10：深跌超賣防融資斷頭
+        if r.sri_risk >= 65 and (td.ret_10d_pct is not None and td.ret_10d_pct <= -8.0):
+            return BriefDiagnosisAdvice(
+                archetype_title="🚨 短線急殺風險高｜嚴禁盲目攤平",
+                accent_color="#ff7b72",
+                one_liner=f"近 10 日重挫 {td.ret_10d_pct:+.1f}% 且風險分偏高（SRI {r.sri_risk}），目前下殺慣性尚未扭轉，搶反彈勝率低。",
+                key_edge=key_edge,
+                main_bottleneck=main_bottleneck,
+                action_playbook=f"空手者觀望即可，切勿越跌越攤平；至少等量縮不再破底、連續 3 日站回 20 日均價後再重新評估。",
+            )
+
+        # 劇本 11：基本面與動能雙弱迴避
+        if q.quality_score < 55 and f.outlook_score < 55 and td.chip_10d_score < 52:
+            return BriefDiagnosisAdvice(
+                archetype_title="❄️ 體質動能雙弱｜資金宜換股操作",
+                accent_color="#ff7b72",
+                one_liner=f"體質（{q.quality_score}）、未來前瞻（{f.outlook_score}）與 10 日籌碼（{td.chip_10d_score}）全數低於標準線，目前缺乏明確買進理由。",
+                key_edge=key_edge,
+                main_bottleneck=main_bottleneck,
+                action_playbook=f"建議避開並將資金轉往『10日績優價值 Top 10』強勢標的；既有部位反彈至均線壓力區宜減碼，破 {stop_p:.1f} 元執行停損。",
+            )
+
+        # 劇本 12：量縮盤整缺乏催化劑（中性預設）
+        return BriefDiagnosisAdvice(
+            archetype_title="⚖️ 區間盤整待催化｜留意時間成本",
+            accent_color="#58a6ff",
+            one_liner=f"多空力道大致抵銷（近 10 日均分 {td.avg_select_score_10d:.0f}、{td.above_vwap_days_10d}/10 天站穩均價），短線缺乏明確引爆點，容易陷入區間磨盤。",
+            key_edge=key_edge,
+            main_bottleneck=main_bottleneck,
+            action_playbook=f"不建議在此重倉乾等；可先設價位提醒，若帶量站穩 {entry_high:.1f} 元以上或月營收出現加速轉折再進場，防守參考 {stop_p:.1f} 元。",
+        )
+
     def run_analysis(self, stock_id: str, lookback_days: int = 75, fast_batch: bool = False) -> ComprehensiveStockResult:
         today = datetime.date.today()
         fetch_start = (today - datetime.timedelta(days=450)).strftime("%Y-%m-%d")
@@ -1749,6 +2114,8 @@ class QuantStockSelectionEngine:
                 df["smart_prev5d_vol_ratio"] = df["smart_5d_vol_ratio"].shift(5)
                 df["smart_10d_vol_ratio"] = (sm_net.rolling(10).sum() / v10) * 100.0
                 df["trust_5d_net_lots"] = tr_net.rolling(5).sum() / 1000.0
+                df["trust_10d_net_lots"] = tr_net.rolling(10).sum() / 1000.0
+                df["trust_10d_buy_days"] = (tr_net > 0).astype(int).rolling(10, min_periods=1).sum()
                 is_sell = (tr_net < 0).astype(int)
                 is_buy = (tr_net > 0).astype(int)
                 df["trust_consec_sell"] = np.where(
@@ -1911,6 +2278,19 @@ class QuantStockSelectionEngine:
         )
 
         entry_low, entry_high, target_p, stop_p = self._calc_trade_levels(total_score, latest_sri, last_row)
+        ten_day_metrics = self.compute_ten_day_metrics(work_df, hist_df)
+        brief_advice = self.generate_tailored_brief_advice(
+            close_p=latest_hist["close"],
+            entry_low=entry_low,
+            entry_high=entry_high,
+            target_p=target_p,
+            stop_p=stop_p,
+            q=static_quality,
+            d=dynamic_momentum,
+            f=forward_outlook,
+            r=risk_control,
+            td=ten_day_metrics,
+        )
 
         return ComprehensiveStockResult(
             symbol=resolved_sym,
@@ -1925,6 +2305,8 @@ class QuantStockSelectionEngine:
             dynamic_momentum=dynamic_momentum,
             forward_outlook=forward_outlook,
             risk_control=risk_control,
+            ten_day_metrics=ten_day_metrics,
+            brief_advice=brief_advice,
             entry_zone_low=entry_low,
             entry_zone_high=entry_high,
             target_p=target_p,
@@ -2262,8 +2644,8 @@ class ETFMimicPredictor:
 # =========================================================
 class QualityValueTop10Scanner:
     """
-    兩階段漏斗掃描全市場，篩出當日評估後最符合「💎 績優價值佈局」條件、
-    且「靜態體質分數 (Static Quality Score)」最高的前 10 檔個股。
+    v14.0 升級：不再用單日數據拍板，改採【前 10 日整體數據 ＋ 10 日整體籌碼 ＋ 靜態體質 ＋ 未來前瞻因子】
+    進行兩階段漏斗掃描，挑出最具續航力與護城河的績優價值佈局股 Top 10。
     """
 
     def __init__(self, core_engine: QuantStockSelectionEngine):
@@ -2277,10 +2659,6 @@ class QualityValueTop10Scanner:
         min_yield: float = 2.0,
         scan_limit: int = 35,
     ) -> List[str]:
-        """
-        【第一關漏斗快篩】
-        從證交所／櫃買中心全市場快照中，優先篩選高流動性、獲利穩健、估值合理且具備殖利率保護的個股。
-        """
         if market_df is None or market_df.empty:
             return FALLBACK_MARKET_UNIVERSE[:scan_limit]
 
@@ -2294,10 +2672,8 @@ class QualityValueTop10Scanner:
         if not has_live_val:
             return df["stock_id"].head(scan_limit).tolist()
 
-        # 取成交金額前 260 大高流動性個股，避免冷門股流動性風險
         liquid_df = df.sort_values("trade_value", ascending=False).head(260).copy()
 
-        # 價值與體質初篩：有正獲利 (PE > 0)、估值不極端偏貴、具備基礎殖利率或高流動性權值
         strict_val = liquid_df[
             liquid_df["pe"].notna()
             & (liquid_df["pe"] > 0.0)
@@ -2305,7 +2681,6 @@ class QualityValueTop10Scanner:
             & (liquid_df["div_yield"].fillna(0.0) >= min_yield)
         ].copy()
 
-        # 若嚴格初篩筆數不足，適度放寬殖利率門檻補齊
         if len(strict_val) < scan_limit:
             relaxed = liquid_df[
                 liquid_df["pe"].notna()
@@ -2316,7 +2691,6 @@ class QualityValueTop10Scanner:
         else:
             cand_df = strict_val
 
-        # 第一關價值體質綜合初評：低本益比安全邊際 + 現金殖利率 + 淨值比合理 + 成交流動性
         pe_s = cand_df["pe"].fillna(20.0).clip(lower=5.0, upper=45.0)
         pe_score = np.clip((32.0 - pe_s) / 22.0, 0.0, 1.0)
         dy_score = np.clip(cand_df["div_yield"].fillna(0.0) / 6.5, 0.0, 1.0)
@@ -2332,8 +2706,6 @@ class QualityValueTop10Scanner:
         )
 
         top_from_market = cand_df.sort_values("stage1_value_rank", ascending=False)["stock_id"].head(scan_limit).tolist()
-
-        # 保留部分台股高護城河龍頭納入比對（避免高 ROE 績優龍頭因微幅超標 PE 而遺漏）
         core_anchors = [
             sid for sid in ["2330", "2454", "2317", "2308", "2382", "2881", "2891", "2357", "3034", "2379", "2404", "3044"]
             if sid in set(liquid_df["stock_id"])
@@ -2345,45 +2717,53 @@ class QualityValueTop10Scanner:
     def build_pick(
         res: ComprehensiveStockResult,
         min_quality_score: int = 68,
-        max_sri_risk: int = 64,
+        min_outlook_score: int = 54,
+        min_chip_10d_score: int = 50,
+        max_avg_sri_10d: float = 62.0,
     ) -> ValueTopPick:
+        """
+        結合『靜態體質 (30%) ＋ 近 10 日籌碼健康 (25%) ＋ 未來前瞻因子 (25%) ＋ 近 10 日整體趨勢與風控 (20%)』
+        取代單日數據跳動，篩出真正籌碼沉澱且具未來成長性的績優價值佈局股。
+        """
         q = res.static_quality
         f = res.forward_outlook
-        d = res.dynamic_momentum
-        r = res.risk_control
+        td = res.ten_day_metrics
 
-        # 判斷是否嚴格符合「績優價值佈局」條件
+        val_10d_raw = (
+            q.quality_score * 0.30
+            + td.chip_10d_score * 0.25
+            + f.outlook_score * 0.25
+            + td.trend_10d_score * 0.20
+        )
+        value_10d_score = int(np.clip(round(val_10d_raw), 10, 98))
+
         is_profitable = (q.roe_pct is None or q.roe_pct > 0.0) and (q.pe is None or q.pe > 0.0)
         is_strict = (
             is_profitable
             and q.quality_score >= min_quality_score
-            and res.total_score >= 62
-            and r.sri_risk <= max_sri_risk
-            and res.action_tag in ("💎 績優價值佈局", "🚀 優質主升首選")
+            and f.outlook_score >= min_outlook_score
+            and td.chip_10d_score >= min_chip_10d_score
+            and td.avg_sri_risk_10d <= max_avg_sri_10d
+            and value_10d_score >= 64
         )
 
         if is_strict:
-            if res.action_tag == "💎 績優價值佈局":
-                t_badge, t_cls = "💎 績優價值達標", "badge-blue"
+            if td.chip_10d_score >= 65 and f.outlook_score >= 65:
+                t_badge, t_cls = "💎 10日體質×籌碼×前瞻全達標", "badge-green"
             else:
-                t_badge, t_cls = "🚀 績優主升達標", "badge-green"
+                t_badge, t_cls = "💎 10日績優價值達標", "badge-blue"
         else:
-            t_badge, t_cls = "🛡️ 高體質候補觀察", "badge-yellow"
+            t_badge, t_cls = "🛡️ 10日高體質候補", "badge-yellow"
 
-        highlights: List[str] = []
-        for s in q.strengths[:2]:
-            highlights.append(f"體質優勢：{s}")
+        highlights: List[str] = [f"近 10 日整體：{td.summary_note}"]
+        if q.strengths:
+            highlights.append(f"靜態護城河：{q.strengths[0]}")
         if f.implied_eps_growth_pct is not None and f.implied_eps_growth_pct >= 10.0:
-            highlights.append(f"未來成長：預估未來一年獲利成長 {f.implied_eps_growth_pct:+.1f}%")
-        elif f.rev_accel_pct is not None and f.rev_accel_pct >= 8.0:
-            highlights.append(f"營收加速：近 3 月營收較年均 {f.rev_accel_pct:+.1f}%")
-        if d.trust_consec_buy >= 2:
-            highlights.append(f"機構動向：投信連續買超 {d.trust_consec_buy} 天")
-        elif d.pain_status == "籌碼乾淨浮額少":
-            highlights.append("籌碼結構：融資瘦身且站穩 20 日均價，下檔支撐穩固")
-
-        if not highlights:
-            highlights.append("各項財務體質指標表現穩健，具備中長線佈局追蹤價值")
+            highlights.append(f"未來因子：預估未來一年獲利成長 {f.implied_eps_growth_pct:+.1f}%（前瞻 {f.outlook_score} 分）")
+        elif f.rev_accel_pct is not None and f.rev_accel_pct >= 6.0:
+            highlights.append(f"未來因子：近 3 月營收較年均加速 {f.rev_accel_pct:+.1f}%（前瞻 {f.outlook_score} 分）")
+        else:
+            highlights.append(f"未來因子：前瞻綜合評分 {f.outlook_score} 分（總經領先 {f.macro_forward_score} 分）")
 
         return ValueTopPick(
             stock_id=res.symbol.split(".")[0],
@@ -2391,7 +2771,11 @@ class QualityValueTop10Scanner:
             is_strict_qualified=is_strict,
             tier_badge=t_badge,
             tier_badge_cls=t_cls,
+            value_10d_score=value_10d_score,
             quality_score=q.quality_score,
+            chip_10d_score=td.chip_10d_score,
+            outlook_score=f.outlook_score,
+            trend_10d_score=td.trend_10d_score,
             total_score=res.total_score,
             highlights=highlights[:4],
             analysis=res,
@@ -2405,9 +2789,11 @@ class QualityValueTop10Scanner:
         min_yield: float = 2.0,
         scan_limit: int = 35,
         min_quality_score: int = 68,
+        min_outlook_score: int = 54,
+        min_chip_10d_score: int = 50,
+        sort_by: str = "10日多維綜合分（體質＋10日籌碼＋未來因子）",
         progress_cb=None,
     ) -> Tuple[List[ValueTopPick], List[ValueTopPick]]:
-        """執行兩階段漏斗掃描並依『嚴格達標優先 -> 體質分數由高到低 -> 綜合總分』回傳 (Top 10, 完整候選清單)"""
         shortlist = self.pre_filter_value_pool(
             market_df=market_df,
             market_scope=market_scope,
@@ -2423,25 +2809,359 @@ class QualityValueTop10Scanner:
                 progress_cb(idx + 1, total_n, tid)
             try:
                 res = self.engine.run_analysis(tid, lookback_days=25, fast_batch=True)
-                # 排除虧損股與極端高風險股
                 if res.static_quality.roe_pct is not None and res.static_quality.roe_pct < 0:
                     continue
-                pick = self.build_pick(res, min_quality_score=min_quality_score)
+                pick = self.build_pick(
+                    res,
+                    min_quality_score=min_quality_score,
+                    min_outlook_score=min_outlook_score,
+                    min_chip_10d_score=min_chip_10d_score,
+                )
                 picks.append(pick)
             except Exception:
                 continue
 
-        # 核心排序：優先排入嚴格達標之「績優價值佈局股」，再依【靜態體質分數】由高到低取前 10 檔
-        picks.sort(
-            key=lambda p: (
-                1 if p.is_strict_qualified else 0,
-                p.quality_score,
-                p.total_score,
-                p.analysis.forward_outlook.outlook_score,
-            ),
-            reverse=True,
-        )
+        if sort_by == "靜態體質分數優先（需符合10日達標）":
+            picks.sort(
+                key=lambda p: (
+                    1 if p.is_strict_qualified else 0,
+                    p.quality_score,
+                    p.value_10d_score,
+                    p.outlook_score,
+                ),
+                reverse=True,
+            )
+        else:
+            picks.sort(
+                key=lambda p: (
+                    1 if p.is_strict_qualified else 0,
+                    p.value_10d_score,
+                    p.quality_score,
+                    p.chip_10d_score,
+                ),
+                reverse=True,
+            )
         return picks[:10], picks
+
+
+# =========================================================
+# v14.0 新增模組：單股診斷報告匯出器（HTML / Markdown / CSV，零額外套件依賴）
+# =========================================================
+def _build_inline_price_svg(hist_df: pd.DataFrame, target_p: float, stop_p: float) -> str:
+    """產生可離線顯示與列印的精簡 SVG 股價＋20日均價走勢圖（供 HTML 報告內嵌）"""
+    if hist_df is None or len(hist_df) < 5:
+        return ""
+    df_sub = hist_df.tail(45).copy()
+    closes = pd.to_numeric(df_sub["close"], errors="coerce").ffill().bfill().values
+    vwaps = pd.to_numeric(df_sub.get("vwap_20", df_sub["close"]), errors="coerce").ffill().bfill().values
+    dates = [d.strftime("%m/%d") for d in df_sub.index]
+
+    w, h = 760, 220
+    pad_l, pad_r, pad_t, pad_b = 52, 24, 18, 28
+    plot_w, plot_h = w - pad_l - pad_r, h - pad_t - pad_b
+
+    all_vals = np.concatenate([closes, vwaps, [target_p, stop_p]])
+    all_vals = all_vals[np.isfinite(all_vals)]
+    ymin, ymax = float(np.min(all_vals)), float(np.max(all_vals))
+    if ymax - ymin < 1e-6:
+        ymax = ymin + 1.0
+    margin = (ymax - ymin) * 0.08
+    ymin, ymax = ymin - margin, ymax + margin
+
+    def _x(i: int) -> float:
+        return pad_l + (i / max(len(closes) - 1, 1)) * plot_w
+
+    def _y(val: float) -> float:
+        return pad_t + (1.0 - (val - ymin) / (ymax - ymin)) * plot_h
+
+    close_pts = " ".join(f"{_x(i):.1f},{_y(v):.1f}" for i, v in enumerate(closes))
+    vwap_pts = " ".join(f"{_x(i):.1f},{_y(v):.1f}" for i, v in enumerate(vwaps))
+    y_tgt = _y(target_p)
+    y_stp = _y(stop_p)
+
+    # 3 horizontal grid ticks
+    grid_svg = []
+    for frac in [0.0, 0.5, 1.0]:
+        val = ymin + frac * (ymax - ymin)
+        yg = _y(val)
+        grid_svg.append(f'<line x1="{pad_l}" y1="{yg:.1f}" x2="{w - pad_r}" y2="{yg:.1f}" stroke="#e5e7eb" stroke-width="1"/>')
+        grid_svg.append(f'<text x="{pad_l - 6}" y="{yg + 4:.1f}" text-anchor="end" font-size="10" fill="#6b7280">{val:.1f}</text>')
+
+    date_ticks = [0, len(dates) // 2, len(dates) - 1]
+    x_labels = "".join(
+        f'<text x="{_x(i):.1f}" y="{h - 8}" text-anchor="middle" font-size="10" fill="#6b7280">{dates[i]}</text>'
+        for i in dict.fromkeys(date_ticks)
+    )
+
+    return f"""
+    <svg viewBox="0 0 {w} {h}" style="width:100%; height:auto; background:#fafafa; border:1px solid #e5e7eb; border-radius:8px;">
+        {''.join(grid_svg)}
+        <line x1="{pad_l}" y1="{y_tgt:.1f}" x2="{w - pad_r}" y2="{y_tgt:.1f}" stroke="#16a34a" stroke-width="1.2" stroke-dasharray="4,4"/>
+        <text x="{w - pad_r - 4}" y="{max(y_tgt - 4, 12):.1f}" text-anchor="end" font-size="10" fill="#16a34a">波段目標 {target_p:.1f}</text>
+        <line x1="{pad_l}" y1="{y_stp:.1f}" x2="{w - pad_r}" y2="{y_stp:.1f}" stroke="#dc2626" stroke-width="1.2" stroke-dasharray="5,3"/>
+        <text x="{w - pad_r - 4}" y="{min(y_stp + 12, h - pad_b):.1f}" text-anchor="end" font-size="10" fill="#dc2626">風控防守 {stop_p:.1f}</text>
+        <polyline fill="none" stroke="#9ca3af" stroke-width="1.6" stroke-dasharray="4,3" points="{vwap_pts}"/>
+        <polyline fill="none" stroke="#2563eb" stroke-width="2.4" points="{close_pts}"/>
+        {x_labels}
+    </svg>
+    <div style="font-size:11px; color:#6b7280; margin-top:4px;">藍實線：收盤價 ｜ 灰虛線：20日典型價均線(VWAP) ｜ 綠點線：波段目標價 ｜ 紅虛線：風控防守價（近 45 交易日）</div>
+    """
+
+
+def build_single_stock_markdown_report(res: ComprehensiveStockResult) -> str:
+    """產出結構化單股體質診斷 Markdown 報告 (.md)"""
+    q = res.static_quality
+    d = res.dynamic_momentum
+    f = res.forward_outlook
+    r = res.risk_control
+    td = res.ten_day_metrics
+    adv = res.brief_advice
+    _, g_label, _, _ = get_selection_grade(res.total_score)
+    tgt_pct = (res.target_p / res.close - 1.0) * 100.0
+    stop_pct = (res.stop_p / res.close - 1.0) * 100.0
+    ms = r.macro_snapshot
+
+    lines = [
+        f"# {res.display_name} 量化體質與前瞻診斷報告",
+        f"> 基準日：{res.date} ｜ 最新收盤價：**{res.close} 元** ｜ 定位：**{res.action_tag}** ｜ 評級：**{g_label}**",
+        "",
+        "## 一、核心總評與情境簡短建議",
+        f"- **綜合選股總分**：**{res.total_score} / 100**（靜態體質 {q.quality_score} × 25% ＋ 動態動能 {d.dynamic_score} × 30% ＋ 未來前瞻 {f.outlook_score} × 25% ＋ 風控安全 {r.risk_safety_score} × 20%）",
+        f"- **診斷劇本**：**{adv.archetype_title}**",
+        f"- **一句話定調**：{adv.one_liner}",
+        f"- **最大優勢**：{adv.key_edge}",
+        f"- **最大牽制**：{adv.main_bottleneck}",
+        f"- **操作節奏**：{adv.action_playbook}",
+        "",
+        "## 二、關鍵操作價位參考",
+        "| 項目 | 參考價位 | 備註 |",
+        "| :--- | :--- | :--- |",
+        f"| 建議觀察布局區 | {res.entry_zone_low:.1f} ~ {res.entry_zone_high:.1f} 元 | 結合 20 日均價與 ATR 回測空間 |",
+        f"| 波段目標價 | {res.target_p:.1f} 元 ({tgt_pct:+.1f}%) | 依綜合分數與波動率推估 |",
+        f"| 風控防守價 | {res.stop_p:.1f} 元 ({stop_pct:+.1f}%) | 跌破建議執行紀律減碼／停損 |",
+        "",
+        "## 三、近 10 個交易日整體數據與籌碼體檢",
+        f"- **10 日綜合摘要**：{td.summary_note}",
+        f"- **10 日籌碼健康分**：{td.chip_10d_score} / 100 ｜ **10 日整體趨勢穩健分**：{td.trend_10d_score} / 100",
+        f"- **10 日平均選股分**：{td.avg_select_score_10d:.1f} ｜ **10 日平均風險 (SRI)**：{td.avg_sri_risk_10d:.1f}",
+        f"- **10 日土洋買超佔量比**：{_fmt_num(td.smart_10d_vol_ratio, '%', signed=True)} ｜ **10 日融資變動**：{_fmt_num(td.margin_10d_chg_pct, '%', signed=True)}",
+        "",
+        f"## 四、靜態體質因子（{q.quality_score} / 100｜{q.rating}）",
+        "| ROE | 營業利益率 | 營收年增率 | 靜態本益比 (PE) | 淨值比 (PB) | 現金殖利率 |",
+        "| :---: | :---: | :---: | :---: | :---: | :---: |",
+        f"| {_fmt_num(q.roe_pct, '%')} | {_fmt_num(q.op_margin_pct, '%')} | {_fmt_num(q.rev_growth_pct, '%', signed=True)} | {_fmt_num(q.pe, 'x')} | {_fmt_num(q.pb, 'x')} | {_fmt_num(q.div_yield_pct, '%')} |",
+        *[f"- ✅ {s}" for s in q.strengths],
+        *[f"- ⚠️ {w}" for w in q.warnings],
+        "",
+        f"## 五、未來前瞻因子（{f.outlook_score} / 100｜{f.rating}）",
+        f"- 預估未來一年獲利成長：**{_fmt_num(f.implied_eps_growth_pct, '%', signed=True)}**（Forward PE {_fmt_num(f.forward_pe, 'x')} vs Trailing PE {_fmt_num(f.trailing_pe, 'x')}）",
+        f"- 外資共識目標價空間：**{_fmt_num(f.target_upside_pct, '%', signed=True)}**（目標價 {_fmt_num(f.target_mean_price, ' 元')}）",
+        f"- 近 3 月營收動能加速（vs 年均）：**{_fmt_num(f.rev_accel_pct, '%', signed=True)}**",
+        f"- 全球總經領先預期分：**{f.macro_forward_score} / 100**",
+        *[f"- 🚀 {s}" for s in f.strengths],
+        *[f"- 🌐 {m}" for m in f.macro_highlights],
+        *[f"- ⚠️ {w}" for w in f.warnings],
+        "",
+        f"## 六、動態動能與籌碼結構（{d.dynamic_score} / 100｜{d.rating}）",
+        f"- 相對大盤強弱 (RS 距 20 日均線)：{_fmt_num(d.rs_vs_ma20_pct, '%', signed=True)}（60日新高：{'是' if d.rs_new_high_60d else '否'}）",
+        f"- 波動率壓縮比 (10日/60日 ATR)：{_fmt_num(d.vol_squeeze_ratio, 'x')} ｜ 60 日 Beta：{d.rolling_beta_60d:.2f}",
+        f"- 籌碼結構：{d.pain_status}（{d.pain_note}）",
+        f"- 逆風抗跌：{d.downside_note}",
+        *[f"- ⚡ {s}" for s in d.signals],
+        "",
+        f"## 七、風控安全邊際與全球總經快照（風控安全分 {r.risk_safety_score} / 100）",
+        f"- 個股風險 (SRI)：{r.sri_risk} / 100（3 日斜率 {r.sri_velocity_3d:+.1f}｜{r.velocity_tag}） ｜ 大盤風險 (MRI)：{r.mri_risk} / 100",
+        f"- 費半(10日)：{_fmt_num(ms.get('SOX_10D'), '%', signed=True)} ｜ 納指(10日)：{_fmt_num(ms.get('NDX_10D'), '%', signed=True)} ｜ 10年美債：{_fmt_num(ms.get('TNX'), '%')} ｜ VIX：{_fmt_num(ms.get('VIX'), '')}",
+        f"- 黃金(10日)：{_fmt_num(ms.get('GOLD_10D'), '%', signed=True)} ｜ 原油(10日)：{_fmt_num(ms.get('OIL_10D'), '%', signed=True)} ｜ 比特幣(10日)：{_fmt_num(ms.get('BTC_10D'), '%', signed=True)}",
+    ]
+    return "\n".join(lines)
+
+
+def build_single_stock_html_report(res: ComprehensiveStockResult) -> str:
+    """產出獨立、列印友善（一鍵存 PDF）的專業單股體質診斷 HTML 報告"""
+    esc = html_lib.escape
+    q = res.static_quality
+    d = res.dynamic_momentum
+    f = res.forward_outlook
+    r = res.risk_control
+    td = res.ten_day_metrics
+    adv = res.brief_advice
+    _, g_label, _, _ = get_selection_grade(res.total_score)
+    tgt_pct = (res.target_p / res.close - 1.0) * 100.0
+    stop_pct = (res.stop_p / res.close - 1.0) * 100.0
+    ms = r.macro_snapshot
+    svg_chart = _build_inline_price_svg(res.hist_df, res.target_p, res.stop_p)
+    gen_ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+
+    q_bullets = "".join(f"<li>✅ {esc(s)}</li>" for s in q.strengths) + "".join(f"<li>⚠️ {esc(w)}</li>" for w in q.warnings)
+    f_bullets = (
+        "".join(f"<li>🚀 {esc(s)}</li>" for s in f.strengths)
+        + "".join(f"<li>🌐 <b>總經前瞻：</b>{esc(m)}</li>" for m in f.macro_highlights)
+        + "".join(f"<li>⚠️ {esc(w)}</li>" for w in f.warnings)
+    )
+    d_bullets = (
+        "".join(f"<li>⚡ {esc(s)}</li>" for s in d.signals)
+        + f"<li><b>籌碼結構：</b>{esc(d.pain_status)} — {esc(d.pain_note)}</li>"
+        + f"<li><b>逆風韌性：</b>{esc(d.downside_note)}</li>"
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>{esc(res.display_name)} 量化體質診斷報告 ({esc(res.date)})</title>
+<style>
+  body {{ font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", "Microsoft JhengHei", sans-serif; background:#f3f4f6; color:#111827; margin:0; padding:24px; line-height:1.6; }}
+  .page {{ max-width:860px; margin:0 auto; background:#ffffff; border-radius:14px; padding:28px 34px; box-shadow:0 4px 20px rgba(0,0,0,0.06); }}
+  .top-bar {{ display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid #e5e7eb; padding-bottom:14px; margin-bottom:18px; flex-wrap:wrap; gap:10px; }}
+  .title {{ font-size:24px; font-weight:800; margin:0; color:#0f172a; }}
+  .sub {{ font-size:13px; color:#64748b; margin-top:4px; }}
+  .print-btn {{ background:#2563eb; color:#fff; border:none; border-radius:8px; padding:8px 16px; font-size:13px; font-weight:600; cursor:pointer; }}
+  .print-btn:hover {{ background:#1d4ed8; }}
+  .badge {{ display:inline-block; background:#dbeafe; color:#1d4ed8; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:700; margin-left:6px; vertical-align:middle; }}
+  .grid4 {{ display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; margin:14px 0; }}
+  .grid3 {{ display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin:14px 0; }}
+  .box {{ background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px; text-align:center; }}
+  .b-lbl {{ font-size:11px; color:#64748b; }}
+  .b-val {{ font-size:20px; font-weight:800; color:#0f172a; margin:2px 0; }}
+  .b-sub {{ font-size:11px; color:#64748b; }}
+  .advice {{ background:#f0f9ff; border-left:4px solid #0284c7; border-radius:8px; padding:14px 16px; margin:16px 0; }}
+  .advice h3 {{ margin:0 0 6px 0; font-size:15px; color:#0369a1; }}
+  .advice p {{ margin:4px 0; font-size:13.5px; }}
+  h2 {{ font-size:16px; color:#1e293b; border-left:4px solid #3b82f6; padding-left:10px; margin:22px 0 10px 0; }}
+  table {{ width:100%; border-collapse:collapse; font-size:13px; margin:8px 0 12px 0; }}
+  th, td {{ border:1px solid #e2e8f0; padding:8px 10px; text-align:center; }}
+  th {{ background:#f1f5f9; color:#334155; font-weight:700; }}
+  ul {{ margin:6px 0 0 0; padding-left:18px; font-size:13.5px; color:#334155; }}
+  li {{ margin-bottom:4px; }}
+  .footer {{ margin-top:24px; padding-top:12px; border-top:1px solid #e5e7eb; font-size:11.5px; color:#94a3b8; text-align:center; }}
+  @media print {{
+    body {{ background:#fff; padding:0; }}
+    .page {{ box-shadow:none; padding:12px; max-width:100%; }}
+    .print-btn {{ display:none; }}
+  }}
+  @media (max-width:640px) {{
+    .grid4, .grid3 {{ grid-template-columns:repeat(2, 1fr); }}
+  }}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="top-bar">
+    <div>
+      <h1 class="title">{esc(res.display_name)} <span class="badge">{esc(res.action_tag)}</span></h1>
+      <div class="sub">基準日：{esc(res.date)} ｜ 收盤價：<b>{res.close:.2f} 元</b> ｜ 綜合評級：<b>{esc(g_label)}</b>（{res.total_score} / 100）</div>
+    </div>
+    <button class="print-btn" onclick="window.print()">🖨️ 列印 / 另存 PDF</button>
+  </div>
+
+  <div class="advice">
+    <h3>💡 診斷劇本：{esc(adv.archetype_title)}</h3>
+    <p><b>一句話定調：</b>{esc(adv.one_liner)}</p>
+    <p><b>最大優勢：</b>{esc(adv.key_edge)}</p>
+    <p><b>最大牽制：</b>{esc(adv.main_bottleneck)}</p>
+    <p><b>操作節奏：</b>{esc(adv.action_playbook)}</p>
+  </div>
+
+  <div class="grid4">
+    <div class="box"><div class="b-lbl">🏛️ 靜態體質 (25%)</div><div class="b-val" style="color:#2563eb;">{q.quality_score}</div><div class="b-sub">{esc(q.rating)}</div></div>
+    <div class="box"><div class="b-lbl">⚡ 動態動能 (30%)</div><div class="b-val" style="color:#7c3aed;">{d.dynamic_score}</div><div class="b-sub">{esc(d.rating)}</div></div>
+    <div class="box"><div class="b-lbl">🔮 未來前瞻 (25%)</div><div class="b-val" style="color:#16a34a;">{f.outlook_score}</div><div class="b-sub">{esc(f.rating)}</div></div>
+    <div class="box"><div class="b-lbl">🛡️ 風控安全 (20%)</div><div class="b-val" style="color:#d97706;">{r.risk_safety_score}</div><div class="b-sub">個股風險 SRI {r.sri_risk}</div></div>
+  </div>
+
+  <div class="grid3">
+    <div class="box"><div class="b-lbl">🎯 建議觀察布局區</div><div class="b-val" style="font-size:17px;color:#2563eb;">{res.entry_zone_low:.1f} ~ {res.entry_zone_high:.1f} 元</div><div class="b-sub">20日均價與 ATR 回測區</div></div>
+    <div class="box"><div class="b-lbl">📈 波段目標價</div><div class="b-val" style="font-size:17px;color:#16a34a;">{res.target_p:.1f} 元 ({tgt_pct:+.1f}%)</div><div class="b-sub">依總分與波動率推估</div></div>
+    <div class="box"><div class="b-lbl">🛡️ 風控防守價</div><div class="b-val" style="font-size:17px;color:#dc2626;">{res.stop_p:.1f} 元 ({stop_pct:+.1f}%)</div><div class="b-sub">紀律停損／減碼防線</div></div>
+  </div>
+
+  <h2>一、近 45 日價格與 20 日均價走勢</h2>
+  {svg_chart}
+
+  <h2>二、前 10 個交易日整體數據與籌碼體檢</h2>
+  <table>
+    <tr><th>10日漲跌幅</th><th>10日均選股分</th><th>10日均風險 SRI</th><th>10日站穩均價</th><th>10日籌碼分</th><th>10日土洋佔量比</th><th>10日融資變動</th></tr>
+    <tr>
+      <td>{esc(_fmt_num(td.ret_10d_pct, '%', signed=True))}</td>
+      <td>{td.avg_select_score_10d:.1f}</td>
+      <td>{td.avg_sri_risk_10d:.1f}</td>
+      <td>{td.above_vwap_days_10d} / 10 天</td>
+      <td><b>{td.chip_10d_score}</b></td>
+      <td>{esc(_fmt_num(td.smart_10d_vol_ratio, '%', signed=True))}</td>
+      <td>{esc(_fmt_num(td.margin_10d_chg_pct, '%', signed=True))}</td>
+    </tr>
+  </table>
+  <p style="font-size:13px; color:#475569; margin-top:4px;">摘要：{esc(td.summary_note)}</p>
+
+  <h2>三、靜態體質護城河（{q.quality_score} / 100｜來源：{esc(q.source_note)}）</h2>
+  <table>
+    <tr><th>ROE 報酬率</th><th>營業利益率</th><th>營收年增率</th><th>靜態本益比 PE</th><th>淨值比 PB</th><th>現金殖利率</th></tr>
+    <tr>
+      <td>{esc(_fmt_num(q.roe_pct, '%'))}</td>
+      <td>{esc(_fmt_num(q.op_margin_pct, '%'))}</td>
+      <td>{esc(_fmt_num(q.rev_growth_pct, '%', signed=True))}</td>
+      <td>{esc(_fmt_num(q.pe, 'x'))}</td>
+      <td>{esc(_fmt_num(q.pb, 'x'))}</td>
+      <td>{esc(_fmt_num(q.div_yield_pct, '%'))}</td>
+    </tr>
+  </table>
+  <ul>{q_bullets}</ul>
+
+  <h2>四、未來前瞻因子（{f.outlook_score} / 100｜個股前瞻 {f.stock_forward_score} ／ 總經領先 {f.macro_forward_score}）</h2>
+  <table>
+    <tr><th>預估獲利成長</th><th>Forward / Trailing PE</th><th>外資目標價空間</th><th>近3月營收加速</th></tr>
+    <tr>
+      <td>{esc(_fmt_num(f.implied_eps_growth_pct, '%', signed=True))}</td>
+      <td>{esc(_fmt_num(f.forward_pe, 'x'))} / {esc(_fmt_num(f.trailing_pe, 'x'))}</td>
+      <td>{esc(_fmt_num(f.target_upside_pct, '%', signed=True))} ({esc(_fmt_num(f.target_mean_price, '元'))})</td>
+      <td>{esc(_fmt_num(f.rev_accel_pct, '%', signed=True))}</td>
+    </tr>
+  </table>
+  <ul>{f_bullets}</ul>
+
+  <h2>五、動態動能與籌碼結構（{d.dynamic_score} / 100｜60日 Beta {d.rolling_beta_60d:.2f}）</h2>
+  <ul>{d_bullets}</ul>
+
+  <h2>六、全球總經與風控快照（MRI {r.mri_risk} ／ SRI {r.sri_risk}）</h2>
+  <table>
+    <tr><th>費半 (10日)</th><th>納指 (10日)</th><th>10年美債</th><th>VIX 恐慌</th><th>黃金 (10日)</th><th>原油 (10日)</th><th>比特幣 (10日)</th></tr>
+    <tr>
+      <td>{esc(_fmt_num(ms.get('SOX_10D'), '%', signed=True))}</td>
+      <td>{esc(_fmt_num(ms.get('NDX_10D'), '%', signed=True))}</td>
+      <td>{esc(_fmt_num(ms.get('TNX'), '%'))}</td>
+      <td>{esc(_fmt_num(ms.get('VIX'), ''))}</td>
+      <td>{esc(_fmt_num(ms.get('GOLD_10D'), '%', signed=True))}</td>
+      <td>{esc(_fmt_num(ms.get('OIL_10D'), '%', signed=True))}</td>
+      <td>{esc(_fmt_num(ms.get('BTC_10D'), '%', signed=True))}</td>
+    </tr>
+  </table>
+
+  <div class="footer">台股量化選股與體質分析引擎 v14.0 自動產出 ｜ 報告產生時間：{gen_ts}</div>
+</div>
+</body>
+</html>"""
+
+
+def build_single_stock_csv_report(res: ComprehensiveStockResult) -> bytes:
+    """匯出單股近 30 日診斷歷史序列 CSV (UTF-8 BOM)"""
+    df_tmp = res.hist_df.tail(30).copy()
+    df_tmp.index.name = "date"
+    df_out = df_tmp.reset_index()
+    df_out["date"] = pd.to_datetime(df_out["date"]).dt.strftime("%Y-%m-%d")
+    df_out.rename(
+        columns={
+            "date": "交易日",
+            "close": "收盤價",
+            "vwap_20": "20日均價(VWAP)",
+            "select_score": "選股綜合分",
+            "sri_risk": "個股風險(SRI)",
+            "mri_risk": "大盤風險(MRI)",
+        },
+        inplace=True,
+    )
+    return df_out.to_csv(index=False).encode("utf-8-sig")
 
 
 # =========================================================
@@ -2494,6 +3214,25 @@ def render_hero_selection_card(res: ComprehensiveStockResult) -> None:
                 <div class="m-val" style="color:#e3b341;">{r.risk_safety_score}</div>
                 <div class="m-note">風險分 {r.sri_risk}</div>
             </div>
+        </div>
+        </div>"""
+    )
+
+
+def render_brief_advice_card(res: ComprehensiveStockResult) -> None:
+    """渲染單股個人化簡短診斷建議卡（含劇本定調、優勢、牽制與操作節奏）"""
+    adv = res.brief_advice
+    td = res.ten_day_metrics
+    _render_html(
+        f"""<div class="advice-card" style="border-left-color:{adv.accent_color};">
+        <div class="card-title">💡 單股實戰簡短建議（情境劇本分析）</div>
+        <div style="font-size:1.12rem; font-weight:700; color:{adv.accent_color}; margin:2px 0 6px 0;">{adv.archetype_title}</div>
+        <div style="font-size:0.90rem; color:#f0f6fc; line-height:1.55; margin-bottom:8px;">{adv.one_liner}</div>
+        <div class="health-list" style="margin-top:4px;">
+            <div>🟢 <b>最大優勢：</b>{adv.key_edge}</div>
+            <div>🔸 <b>最大牽制：</b>{adv.main_bottleneck}</div>
+            <div>🧭 <b>操作節奏：</b>{adv.action_playbook}</div>
+            <div style="color:#8b949e; font-size:0.80rem; margin-top:4px;">📊 近 10 日整體：{td.summary_note}（10日籌碼 {td.chip_10d_score} 分｜10日均分 {td.avg_select_score_10d:.0f}）</div>
         </div>
         </div>"""
     )
@@ -2738,14 +3477,13 @@ def render_etf_prediction_card(rank: int, cand: ETFPredictionCandidate) -> None:
 
 
 def render_value_top10_card(rank: int, pick: ValueTopPick) -> None:
-    """渲染單檔【當日績優價值佈局 Top 10】排行卡片（凸顯體質分數與布局價位）"""
+    """渲染單檔【近 10 日多維評估｜績優價值佈局 Top 10】排行卡片"""
     a = pick.analysis
     q = a.static_quality
     f = a.forward_outlook
-    r = a.risk_control
+    td = a.ten_day_metrics
     tgt_pct = (a.target_p / a.close - 1.0) * 100.0
-    q_col = "#3fb950" if pick.quality_score >= 82 else ("#58a6ff" if pick.quality_score >= 68 else "#e3b341")
-    r_icon, _, _, _ = get_risk_light(r.sri_risk)
+    v_col = "#3fb950" if pick.value_10d_score >= 76 else ("#58a6ff" if pick.value_10d_score >= 66 else "#e3b341")
     hl_html = "".join([f"<div>✨ {h}</div>" for h in pick.highlights])
 
     _render_html(
@@ -2755,39 +3493,38 @@ def render_value_top10_card(rank: int, pick: ValueTopPick) -> None:
                 <span class="badge-blue" style="font-size:0.86rem;">NO.{rank}</span>
                 <span style="font-size:1.25rem; font-weight:700; color:#f0f6fc; margin-left:4px;">{pick.display_name}</span>
                 <span class="{pick.tier_badge_cls}" style="margin-left:6px;">{pick.tier_badge}</span>
-                <span class="{a.action_badge_cls}" style="margin-left:2px;">{a.action_tag}</span>
             </div>
             <div style="text-align:right;">
-                <span style="font-size:0.78rem; color:#8b949e;">靜態體質分數</span>
-                <span style="font-size:1.50rem; font-weight:700; color:{q_col}; margin-left:4px;">{pick.quality_score}</span>
-                <span style="font-size:0.85rem; color:#8b949e;">/ 100 【{q.rating}】</span>
+                <span style="font-size:0.78rem; color:#8b949e;">10日多維綜合分</span>
+                <span style="font-size:1.50rem; font-weight:700; color:{v_col}; margin-left:4px;">{pick.value_10d_score}</span>
+                <span style="font-size:0.85rem; color:#8b949e;">/ 100</span>
             </div>
         </div>
         <div class="metric-grid" style="margin-top:10px;">
             <div class="metric-box">
-                <div class="m-label">綜合選股總分</div>
-                <div class="m-val" style="color:#3fb950;">{a.total_score}</div>
-                <div class="m-note">前瞻 {f.outlook_score} / 動能 {a.dynamic_momentum.dynamic_score}</div>
+                <div class="m-label">靜態體質 (30%)</div>
+                <div class="m-val" style="color:#58a6ff;">{pick.quality_score}</div>
+                <div class="m-note">ROE {_fmt_num(q.roe_pct, '%')} / PE {_fmt_num(q.pe, 'x')}</div>
             </div>
             <div class="metric-box">
-                <div class="m-label">ROE / 營益率</div>
-                <div class="m-val" style="font-size:0.92rem;">{_fmt_num(q.roe_pct, '%')} / {_fmt_num(q.op_margin_pct, '%')}</div>
-                <div class="m-note">營收年增 {_fmt_num(q.rev_growth_pct, '%', signed=True)}</div>
+                <div class="m-label">10日籌碼 (25%)</div>
+                <div class="m-val" style="color:#d2a8ff;">{pick.chip_10d_score}</div>
+                <div class="m-note">土洋 {_fmt_num(td.smart_10d_vol_ratio, '%', signed=True)} / 融資 {_fmt_num(td.margin_10d_chg_pct, '%', signed=True)}</div>
             </div>
             <div class="metric-box">
-                <div class="m-label">本益比 / 殖利率</div>
-                <div class="m-val" style="font-size:0.92rem;">{_fmt_num(q.pe, 'x')} / {_fmt_num(q.div_yield_pct, '%')}</div>
-                <div class="m-note">風控 {r_icon} 安全分 {r.risk_safety_score}</div>
+                <div class="m-label">未來前瞻 (25%)</div>
+                <div class="m-val" style="color:#3fb950;">{pick.outlook_score}</div>
+                <div class="m-note">預估成長 {_fmt_num(f.implied_eps_growth_pct, '%', signed=True)}</div>
             </div>
             <div class="metric-box">
-                <div class="m-label">收盤 / 觀察買點</div>
-                <div class="m-val" style="font-size:0.88rem; color:#58a6ff;">{a.close:.1f} / {a.entry_zone_low:.1f}~{a.entry_zone_high:.1f}</div>
-                <div class="m-note">20日均價回測區</div>
+                <div class="m-label">10日趨勢 (20%)</div>
+                <div class="m-val" style="color:#e3b341;">{pick.trend_10d_score}</div>
+                <div class="m-note">站穩均價 {td.above_vwap_days_10d}/10日｜均險 {td.avg_sri_risk_10d:.0f}</div>
             </div>
             <div class="metric-box">
-                <div class="m-label">波段目標 / 防守</div>
-                <div class="m-val" style="font-size:0.88rem;">{a.target_p:.1f} ({tgt_pct:+.1f}%) / {a.stop_p:.1f}</div>
-                <div class="m-note">參考上檔與防守價</div>
+                <div class="m-label">觀察買點 / 目標</div>
+                <div class="m-val" style="font-size:0.86rem;">{a.entry_zone_low:.1f}~{a.entry_zone_high:.1f}</div>
+                <div class="m-note">目標 {a.target_p:.1f} ({tgt_pct:+.1f}%)｜守 {a.stop_p:.1f}</div>
             </div>
         </div>
         <div class="health-list">{hl_html}</div>
@@ -2840,24 +3577,25 @@ with st.sidebar:
         help="若遇到免費限流，可至 finmindtrade.com 免費申請 Token 填入。",
     )
     st.caption(
-        "v13.0 核心權重架構：\n"
+        "v14.0 核心權重架構：\n"
         "• 🏛️ 靜態體質因子：25%（ROE、營益率、營收成長、PE、殖利率）\n"
         "• ⚡ 動態動能因子：30%（RS相對大盤、ATR壓縮突破、法人吸納、投信連買）\n"
         "• 🔮 未來前瞻因子：25%（Forward PE 獲利預估、目標價空間、營收加速 + 美股費半/納指/債/金/油/BTC領先指標）\n"
         "• 🛡️ 風控安全邊際：20%（個股下行風險與總經系統風險）\n\n"
-        "v13.0 新增功能：\n"
-        "• 💎 當日績優價值 Top 10：一鍵全市場掃描，自動挑出『績優價值佈局』中靜態體質分數最強的前 10 檔個股（附 CSV 匯出）\n"
-        "• 🎯 ETF 潛力換股預測：支援 0056 規則模擬與 00981A / 00403A 主動式持倉 DNA 逆向模仿"
+        "v14.0 三大升級：\n"
+        "• 💎 10日績優價值 Top 10：捨棄單日雜訊，結合前 10 日整體數據、10 日籌碼與未來前瞻因子評選前 10 名\n"
+        "• 💡 單股情境劇本簡短建議：12 種實戰劇本動態診斷優勢、瓶頸與操作節奏\n"
+        "• 📄 單股報告一鍵匯出：支援可另存 PDF 之精美 HTML（含走勢圖）、Markdown 與 CSV"
     )
 
 
 # =========================================================
 # 主介面：四分頁（單股診斷 / 績優價值 Top 10 / 多股排行 / ETF 潛力預測）
 # =========================================================
-st.markdown("## 🚀 台股量化選股與體質分析引擎 v13.0")
+st.markdown("## 🚀 台股量化選股與體質分析引擎 v14.0")
 tab1, tab_val10, tab2, tab3 = st.tabs([
     "🔍 單股體質診斷",
-    "💎 當日績優價值 Top 10",
+    "💎 10日績優價值 Top 10",
     "🏆 多股批量排行",
     "🎯 ETF 潛力換股預測",
 ])
@@ -2895,6 +3633,7 @@ with tab1:
                 )
 
                 render_hero_selection_card(res)
+                render_brief_advice_card(res)
 
                 c1, c2, c3 = st.columns(3)
                 with c1:
@@ -2928,26 +3667,70 @@ with tab1:
                 render_risk_control_card(res.risk_control)
                 render_dark_chart(res)
 
+                # 單股體質診斷一鍵輸出報告區（HTML可列印存PDF / Markdown / CSV）
+                st.markdown("#### 📄 輸出單股體質診斷報告")
+                clean_code = res.symbol.split(".")[0]
+                html_rep = build_single_stock_html_report(res)
+                md_rep = build_single_stock_markdown_report(res)
+                csv_rep = build_single_stock_csv_report(res)
+
+                dl1, dl2, dl3 = st.columns(3)
+                with dl1:
+                    st.download_button(
+                        label="🌐 完整報告 (.html｜可存PDF)",
+                        data=html_rep.encode("utf-8"),
+                        file_name=f"stock_report_{clean_code}_{res.date}.html",
+                        mime="text/html",
+                        use_container_width=True,
+                        help="下載後用瀏覽器開啟，點擊右上角『列印 / 另存 PDF』即可保存為精美 PDF 報告。",
+                    )
+                with dl2:
+                    st.download_button(
+                        label="📝 文字報告 (.md)",
+                        data=md_rep.encode("utf-8"),
+                        file_name=f"stock_report_{clean_code}_{res.date}.md",
+                        mime="text/markdown",
+                        use_container_width=True,
+                    )
+                with dl3:
+                    st.download_button(
+                        label="📊 近30日明細 (.csv)",
+                        data=csv_rep,
+                        file_name=f"stock_history_{clean_code}_{res.date}.csv",
+                        mime="text/csv",
+                        use_container_width=True,
+                    )
+                with st.expander("📋 預覽／一鍵複製純文字診斷報告 (Markdown)"):
+                    st.code(md_rep, language="markdown")
+
             except Exception as e:
                 st.error(f"分析失敗：{e}")
 
 # ---------------------------------------------------------
-# 分頁 2（新增）：一鍵產生當日「績優價值佈局」體質最強 Top 10
+# 分頁 2：一鍵產生【前 10 日整體數據×籌碼×未來因子】績優價值佈局 Top 10
 # ---------------------------------------------------------
 with tab_val10:
     today_str = datetime.date.today().strftime("%Y-%m-%d")
-    st.markdown(f"### 💎 當日績優價值佈局股｜體質分數最強 Top 10（{today_str}）")
+    st.markdown(f"### 💎 績優價值佈局股 Top 10｜前 10 日整體數據 × 籌碼 × 未來因子（{today_str}）")
     st.caption(
-        "兩階段漏斗引擎：先從全台股即時估值快照中初篩高流動性、獲利穩健與合理本益比標的，"
-        "再逐檔執行四維深度評估（體質＋動能＋未來前瞻＋20%風控），依『績優價值佈局達標優先 → 靜態體質分數由高到低』產生前 10 名。"
+        "已升級為 10 日多維聚合評估（不看單日雜訊）：結合【靜態體質 30% ＋ 近 10 日整體籌碼 25% ＋ 未來前瞻因子 25% ＋ 近 10 日趨勢與風控穩健度 20%】，"
+        "過濾單日假突破與籌碼背離股，挑出真正具備護城河、籌碼沉澱且具未來性的前 10 檔標的。"
     )
 
-    with st.expander("⚙️ 進階篩選門檻微調（預設已最佳化，可直接點擊下方一鍵產生）", expanded=False):
+    with st.expander("⚙️ 進階 10 日評估門檻與排序微調（預設已最佳化，可直接點擊下方一鍵產生）", expanded=False):
         v_col1, v_col2, v_col3 = st.columns(3)
         with v_col1:
             val_scope = st.selectbox(
                 "掃描市場範圍",
                 options=["全市場（上市＋上櫃）", "僅上市中大型股"],
+                index=0,
+            )
+            val_sort_by = st.selectbox(
+                "Top 10 排序主軸",
+                options=[
+                    "10日多維綜合分（體質＋10日籌碼＋未來因子）",
+                    "靜態體質分數優先（需符合10日達標）",
+                ],
                 index=0,
             )
             val_scan_limit = st.select_slider(
@@ -2957,12 +3740,14 @@ with tab_val10:
                 help="檔數越多覆蓋越廣，35 檔約需 25～40 秒。",
             )
         with v_col2:
-            val_min_q = st.slider("達標最低體質分數", min_value=60, max_value=80, value=68, step=2)
-            val_max_pe = st.slider("第一關本益比上限 (PE)", min_value=16, max_value=40, value=28, step=2)
+            val_min_q = st.slider("達標最低靜態體質分數", min_value=60, max_value=80, value=68, step=2)
+            val_min_fwd = st.slider("達標最低未來前瞻分數", min_value=45, max_value=70, value=54, step=2)
         with v_col3:
+            val_min_chip10 = st.slider("達標最低 10 日籌碼分數", min_value=40, max_value=70, value=50, step=2)
+            val_max_pe = st.slider("第一關本益比上限 (PE)", min_value=16, max_value=40, value=28, step=2)
             val_min_yield = st.slider("第一關殖利率初篩 (%)", min_value=0.0, max_value=5.0, value=2.0, step=0.5)
 
-    if st.button("⚡ 一鍵產生當日【績優價值佈局】體質最強 Top 10", type="primary", use_container_width=True):
+    if st.button("⚡ 一鍵產生【10日數據×籌碼×未來因子】績優價值 Top 10", type="primary", use_container_width=True):
         st_box = st.empty()
         p_bar = st.progress(0)
 
@@ -2971,7 +3756,7 @@ with tab_val10:
         p_bar.progress(0.12)
 
         def _on_val_progress(cur_i: int, tot_n: int, tid_str: str):
-            st_box.caption(f"🔬 [第二階段深度體質評估] ({cur_i}/{tot_n}) 正在解析 {tid_str} 財報護城河、前瞻成長與風控...")
+            st_box.caption(f"🔬 [第二階段 10日多維評估] ({cur_i}/{tot_n}) 正在計算 {tid_str} 前10日數據、籌碼健康與未來前瞻...")
             p_bar.progress(0.12 + 0.88 * (cur_i / max(tot_n, 1)))
 
         top10_picks, all_val_picks = value_scanner.run_top10_scan(
@@ -2981,85 +3766,90 @@ with tab_val10:
             min_yield=float(val_min_yield),
             scan_limit=int(val_scan_limit),
             min_quality_score=int(val_min_q),
+            min_outlook_score=int(val_min_fwd),
+            min_chip_10d_score=int(val_min_chip10),
+            sort_by=val_sort_by,
             progress_cb=_on_val_progress,
         )
         p_bar.empty()
         st_box.empty()
 
-        st.session_state["daily_value_top10"] = {
+        st.session_state["daily_value_top10_v14"] = {
             "run_date": today_str,
             "run_time": datetime.datetime.now().strftime("%H:%M:%S"),
             "snap_msg": mkt_snap_msg,
+            "sort_by": val_sort_by,
             "scanned_cnt": len(all_val_picks),
             "strict_cnt": sum(1 for p in all_val_picks if p.is_strict_qualified),
             "top10": top10_picks,
             "all_picks": all_val_picks,
         }
 
-    if "daily_value_top10" in st.session_state:
-        dv = st.session_state["daily_value_top10"]
+    if "daily_value_top10_v14" in st.session_state:
+        dv = st.session_state["daily_value_top10_v14"]
         top10: List[ValueTopPick] = dv["top10"]
 
         st.caption(
-            f"產生時間：{dv['run_date']} {dv['run_time']} ｜ {dv['snap_msg']} ｜ "
-            f"完成深度體質評估 {dv['scanned_cnt']} 檔（嚴格達標 {dv['strict_cnt']} 檔）"
+            f"評估時間：{dv['run_date']} {dv['run_time']} ｜ 排序：{dv['sort_by']} ｜ "
+            f"{dv['snap_msg']} ｜ 完成 10 日深度評估 {dv['scanned_cnt']} 檔（嚴格達標 {dv['strict_cnt']} 檔）"
         )
 
         if not top10:
             st.warning("本次掃描未取得有效結果，請確認網路連線後重試。")
         else:
+            avg_v10 = np.mean([p.value_10d_score for p in top10])
             avg_q = np.mean([p.quality_score for p in top10])
-            avg_tot = np.mean([p.total_score for p in top10])
-            dy_vals = [p.analysis.static_quality.div_yield_pct for p in top10 if p.analysis.static_quality.div_yield_pct is not None]
-            avg_dy = np.mean(dy_vals) if dy_vals else None
+            avg_c10 = np.mean([p.chip_10d_score for p in top10])
+            avg_fwd = np.mean([p.outlook_score for p in top10])
 
             _render_html(
                 f"""<div class="hero-card">
-                <div class="card-title">📊 當日 Top 10 績優價值佈局股總覽摘要</div>
+                <div class="card-title">📊 近 10 日多維評估 Top 10 總覽摘要</div>
                 <div class="metric-grid" style="margin-top:10px;">
                     <div class="metric-box">
-                        <div class="m-label">嚴格達標檔數</div>
-                        <div class="m-val" style="color:#3fb950;">{dv['strict_cnt']} 檔</div>
-                        <div class="m-note">共評估 {dv['scanned_cnt']} 檔</div>
+                        <div class="m-label">10日多維均分</div>
+                        <div class="m-val" style="color:#3fb950;">{avg_v10:.1f}</div>
+                        <div class="m-note">嚴格達標 {dv['strict_cnt']} 檔</div>
                     </div>
                     <div class="metric-box">
-                        <div class="m-label">Top 10 平均體質</div>
+                        <div class="m-label">平均靜態體質</div>
                         <div class="m-val" style="color:#58a6ff;">{avg_q:.1f}</div>
-                        <div class="m-note">滿分 100 分</div>
+                        <div class="m-note">護城河基礎</div>
                     </div>
                     <div class="metric-box">
-                        <div class="m-label">Top 10 平均總分</div>
-                        <div class="m-val" style="color:#d2a8ff;">{avg_tot:.1f}</div>
-                        <div class="m-note">四維綜合評分</div>
+                        <div class="m-label">平均 10日籌碼</div>
+                        <div class="m-val" style="color:#d2a8ff;">{avg_c10:.1f}</div>
+                        <div class="m-note">土洋＋投信＋融資</div>
                     </div>
                     <div class="metric-box">
-                        <div class="m-label">Top 10 平均殖利率</div>
-                        <div class="m-val" style="color:#e3b341;">{_fmt_num(avg_dy, '%')}</div>
-                        <div class="m-note">現金股息保護</div>
+                        <div class="m-label">平均未來前瞻</div>
+                        <div class="m-val" style="color:#e3b341;">{avg_fwd:.1f}</div>
+                        <div class="m-note">獲利＋營收＋總經</div>
                     </div>
                 </div>
                 </div>"""
             )
 
-            # 彙整 Top 10 總表並提供 CSV 一鍵匯出
             summary_rows = []
             for rank_idx, p in enumerate(top10, start=1):
                 a = p.analysis
                 q = a.static_quality
+                td = a.ten_day_metrics
                 tgt_pct = (a.target_p / a.close - 1.0) * 100.0
                 summary_rows.append(
                     {
                         "名次": rank_idx,
                         "標的": p.display_name,
                         "狀態": p.tier_badge,
-                        "體質分數": p.quality_score,
-                        "體質評級": q.rating,
-                        "綜合總分": a.total_score,
-                        "未來前瞻": a.forward_outlook.outlook_score,
-                        "動態動能": a.dynamic_momentum.dynamic_score,
-                        "風控安全": a.risk_control.risk_safety_score,
+                        "10日多維分": p.value_10d_score,
+                        "靜態體質(30%)": p.quality_score,
+                        "10日籌碼(25%)": p.chip_10d_score,
+                        "未來前瞻(25%)": p.outlook_score,
+                        "10日趨勢(20%)": p.trend_10d_score,
+                        "10日站穩均價": f"{td.above_vwap_days_10d}/10日",
+                        "10日法人佔量": _fmt_num(td.smart_10d_vol_ratio, "%", signed=True),
+                        "10日融資": _fmt_num(td.margin_10d_chg_pct, "%", signed=True),
                         "ROE(%)": q.roe_pct,
-                        "營益率(%)": q.op_margin_pct,
                         "PE(x)": q.pe,
                         "殖利率(%)": q.div_yield_pct,
                         "收盤價": a.close,
@@ -3073,33 +3863,36 @@ with tab_val10:
 
             csv_bytes = top10_df.to_csv(index=False).encode("utf-8-sig")
             st.download_button(
-                label="📥 下載當日績優價值 Top 10 報表 (.csv)",
+                label="📥 下載 10日多維績優價值 Top 10 報表 (.csv)",
                 data=csv_bytes,
-                file_name=f"tw_value_top10_{dv['run_date']}.csv",
+                file_name=f"tw_value_10d_top10_{dv['run_date']}.csv",
                 mime="text/csv",
                 use_container_width=True,
             )
 
-            st.markdown("#### 🏅 Top 10 體質最強個股逐檔解析")
+            st.markdown("#### 🏅 Top 10 績優價值佈局股逐檔解析")
             for rank_idx, p in enumerate(top10, start=1):
                 render_value_top10_card(rank_idx, p)
 
-            with st.expander(f"📋 查看本次深度評估全部 {len(dv['all_picks'])} 檔完整體質排行"):
+            with st.expander(f"📋 查看本次 10 日深度評估全部 {len(dv['all_picks'])} 檔完整排行"):
                 all_rows = []
                 for p in dv["all_picks"]:
                     a = p.analysis
                     q = a.static_quality
+                    td = a.ten_day_metrics
                     all_rows.append(
                         {
                             "標的": p.display_name,
                             "狀態": p.tier_badge,
-                            "定位": a.action_tag,
-                            "體質分數": p.quality_score,
-                            "綜合總分": a.total_score,
+                            "10日多維分": p.value_10d_score,
+                            "靜態體質": p.quality_score,
+                            "10日籌碼": p.chip_10d_score,
+                            "未來前瞻": p.outlook_score,
+                            "10日趨勢": p.trend_10d_score,
+                            "10日均風險": td.avg_sri_risk_10d,
                             "ROE(%)": q.roe_pct,
                             "PE(x)": q.pe,
                             "殖利率(%)": q.div_yield_pct,
-                            "風控安全": a.risk_control.risk_safety_score,
                             "收盤價": a.close,
                         }
                     )
