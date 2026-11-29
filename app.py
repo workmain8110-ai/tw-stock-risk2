@@ -26,7 +26,7 @@ logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 # 頁面基本設定與黑底質感 CSS（選股與體質分析優先排版）
 # =========================================================
 st.set_page_config(
-    page_title="台股量化選股與 ETF 潛力預測引擎 v12.0",
+    page_title="台股量化選股、績優價值 Top 10 與 ETF 預測引擎 v13.0",
     page_icon="🚀",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -61,6 +61,13 @@ _render_html(
     .etf-pick-card {
         background: linear-gradient(145deg, #161b22 0%, #131c26 100%);
         border: 1px solid #3fb95055;
+        border-radius: 12px;
+        padding: 15px 18px;
+        margin-bottom: 12px;
+    }
+    .value-top-card {
+        background: linear-gradient(145deg, #161b22 0%, #111b28 100%);
+        border: 1px solid #58a6ff66;
         border-radius: 12px;
         padding: 15px 18px;
         margin-bottom: 12px;
@@ -438,6 +445,20 @@ class ETFPredictionCandidate:
     dna_similarity_pct: Optional[float]
     trust_signal: str
     reasons: List[str]
+    analysis: ComprehensiveStockResult
+
+
+@dataclass
+class ValueTopPick:
+    """當日績優價值佈局 Top 10 候選結果"""
+    stock_id: str
+    display_name: str
+    is_strict_qualified: bool       # 是否嚴格符合「績優價值佈局」全條件
+    tier_badge: str                 # 狀態徽章文字
+    tier_badge_cls: str             # 徽章 CSS 類別
+    quality_score: int              # 靜態體質分數（主排序依據）
+    total_score: int                # 綜合選股總分
+    highlights: List[str]           # 體質與價值亮點摘要
     analysis: ComprehensiveStockResult
 
 
@@ -2237,6 +2258,193 @@ class ETFMimicPredictor:
 
 
 # =========================================================
+# v13.0 新增模組：當日績優價值佈局 Top 10（體質最強排行引擎）
+# =========================================================
+class QualityValueTop10Scanner:
+    """
+    兩階段漏斗掃描全市場，篩出當日評估後最符合「💎 績優價值佈局」條件、
+    且「靜態體質分數 (Static Quality Score)」最高的前 10 檔個股。
+    """
+
+    def __init__(self, core_engine: QuantStockSelectionEngine):
+        self.engine = core_engine
+
+    @staticmethod
+    def pre_filter_value_pool(
+        market_df: pd.DataFrame,
+        market_scope: str = "全市場（上市＋上櫃）",
+        max_pe: float = 28.0,
+        min_yield: float = 2.0,
+        scan_limit: int = 35,
+    ) -> List[str]:
+        """
+        【第一關漏斗快篩】
+        從證交所／櫃買中心全市場快照中，優先篩選高流動性、獲利穩健、估值合理且具備殖利率保護的個股。
+        """
+        if market_df is None or market_df.empty:
+            return FALLBACK_MARKET_UNIVERSE[:scan_limit]
+
+        df = market_df.copy()
+        if market_scope == "僅上市中大型股":
+            twse_df = df[df["market"].isin(["上市", "核心池"])].copy()
+            if len(twse_df) >= scan_limit:
+                df = twse_df
+
+        has_live_val = df["pe"].notna().sum() >= 30 and df["div_yield"].notna().sum() >= 30
+        if not has_live_val:
+            return df["stock_id"].head(scan_limit).tolist()
+
+        # 取成交金額前 260 大高流動性個股，避免冷門股流動性風險
+        liquid_df = df.sort_values("trade_value", ascending=False).head(260).copy()
+
+        # 價值與體質初篩：有正獲利 (PE > 0)、估值不極端偏貴、具備基礎殖利率或高流動性權值
+        strict_val = liquid_df[
+            liquid_df["pe"].notna()
+            & (liquid_df["pe"] > 0.0)
+            & (liquid_df["pe"] <= max_pe)
+            & (liquid_df["div_yield"].fillna(0.0) >= min_yield)
+        ].copy()
+
+        # 若嚴格初篩筆數不足，適度放寬殖利率門檻補齊
+        if len(strict_val) < scan_limit:
+            relaxed = liquid_df[
+                liquid_df["pe"].notna()
+                & (liquid_df["pe"] > 0.0)
+                & (liquid_df["pe"] <= max_pe + 8.0)
+            ].copy()
+            cand_df = relaxed if len(relaxed) >= scan_limit else liquid_df
+        else:
+            cand_df = strict_val
+
+        # 第一關價值體質綜合初評：低本益比安全邊際 + 現金殖利率 + 淨值比合理 + 成交流動性
+        pe_s = cand_df["pe"].fillna(20.0).clip(lower=5.0, upper=45.0)
+        pe_score = np.clip((32.0 - pe_s) / 22.0, 0.0, 1.0)
+        dy_score = np.clip(cand_df["div_yield"].fillna(0.0) / 6.5, 0.0, 1.0)
+        pb_s = cand_df["pb"].fillna(2.5).clip(lower=0.5, upper=10.0)
+        pb_score = np.clip((5.5 - pb_s) / 4.5, 0.0, 1.0)
+        liq_score = cand_df["trade_value"].rank(pct=True)
+
+        cand_df["stage1_value_rank"] = (
+            pe_score * 0.35
+            + dy_score * 0.30
+            + pb_score * 0.15
+            + liq_score * 0.20
+        )
+
+        top_from_market = cand_df.sort_values("stage1_value_rank", ascending=False)["stock_id"].head(scan_limit).tolist()
+
+        # 保留部分台股高護城河龍頭納入比對（避免高 ROE 績優龍頭因微幅超標 PE 而遺漏）
+        core_anchors = [
+            sid for sid in ["2330", "2454", "2317", "2308", "2382", "2881", "2891", "2357", "3034", "2379", "2404", "3044"]
+            if sid in set(liquid_df["stock_id"])
+        ]
+        merged = list(dict.fromkeys(top_from_market[: max(scan_limit - 6, 10)] + core_anchors + top_from_market))
+        return merged[:scan_limit]
+
+    @staticmethod
+    def build_pick(
+        res: ComprehensiveStockResult,
+        min_quality_score: int = 68,
+        max_sri_risk: int = 64,
+    ) -> ValueTopPick:
+        q = res.static_quality
+        f = res.forward_outlook
+        d = res.dynamic_momentum
+        r = res.risk_control
+
+        # 判斷是否嚴格符合「績優價值佈局」條件
+        is_profitable = (q.roe_pct is None or q.roe_pct > 0.0) and (q.pe is None or q.pe > 0.0)
+        is_strict = (
+            is_profitable
+            and q.quality_score >= min_quality_score
+            and res.total_score >= 62
+            and r.sri_risk <= max_sri_risk
+            and res.action_tag in ("💎 績優價值佈局", "🚀 優質主升首選")
+        )
+
+        if is_strict:
+            if res.action_tag == "💎 績優價值佈局":
+                t_badge, t_cls = "💎 績優價值達標", "badge-blue"
+            else:
+                t_badge, t_cls = "🚀 績優主升達標", "badge-green"
+        else:
+            t_badge, t_cls = "🛡️ 高體質候補觀察", "badge-yellow"
+
+        highlights: List[str] = []
+        for s in q.strengths[:2]:
+            highlights.append(f"體質優勢：{s}")
+        if f.implied_eps_growth_pct is not None and f.implied_eps_growth_pct >= 10.0:
+            highlights.append(f"未來成長：預估未來一年獲利成長 {f.implied_eps_growth_pct:+.1f}%")
+        elif f.rev_accel_pct is not None and f.rev_accel_pct >= 8.0:
+            highlights.append(f"營收加速：近 3 月營收較年均 {f.rev_accel_pct:+.1f}%")
+        if d.trust_consec_buy >= 2:
+            highlights.append(f"機構動向：投信連續買超 {d.trust_consec_buy} 天")
+        elif d.pain_status == "籌碼乾淨浮額少":
+            highlights.append("籌碼結構：融資瘦身且站穩 20 日均價，下檔支撐穩固")
+
+        if not highlights:
+            highlights.append("各項財務體質指標表現穩健，具備中長線佈局追蹤價值")
+
+        return ValueTopPick(
+            stock_id=res.symbol.split(".")[0],
+            display_name=res.display_name,
+            is_strict_qualified=is_strict,
+            tier_badge=t_badge,
+            tier_badge_cls=t_cls,
+            quality_score=q.quality_score,
+            total_score=res.total_score,
+            highlights=highlights[:4],
+            analysis=res,
+        )
+
+    def run_top10_scan(
+        self,
+        market_df: pd.DataFrame,
+        market_scope: str = "全市場（上市＋上櫃）",
+        max_pe: float = 28.0,
+        min_yield: float = 2.0,
+        scan_limit: int = 35,
+        min_quality_score: int = 68,
+        progress_cb=None,
+    ) -> Tuple[List[ValueTopPick], List[ValueTopPick]]:
+        """執行兩階段漏斗掃描並依『嚴格達標優先 -> 體質分數由高到低 -> 綜合總分』回傳 (Top 10, 完整候選清單)"""
+        shortlist = self.pre_filter_value_pool(
+            market_df=market_df,
+            market_scope=market_scope,
+            max_pe=max_pe,
+            min_yield=min_yield,
+            scan_limit=scan_limit,
+        )
+
+        picks: List[ValueTopPick] = []
+        total_n = max(len(shortlist), 1)
+        for idx, tid in enumerate(shortlist):
+            if progress_cb:
+                progress_cb(idx + 1, total_n, tid)
+            try:
+                res = self.engine.run_analysis(tid, lookback_days=25, fast_batch=True)
+                # 排除虧損股與極端高風險股
+                if res.static_quality.roe_pct is not None and res.static_quality.roe_pct < 0:
+                    continue
+                pick = self.build_pick(res, min_quality_score=min_quality_score)
+                picks.append(pick)
+            except Exception:
+                continue
+
+        # 核心排序：優先排入嚴格達標之「績優價值佈局股」，再依【靜態體質分數】由高到低取前 10 檔
+        picks.sort(
+            key=lambda p: (
+                1 if p.is_strict_qualified else 0,
+                p.quality_score,
+                p.total_score,
+                p.analysis.forward_outlook.outlook_score,
+            ),
+            reverse=True,
+        )
+        return picks[:10], picks
+
+
+# =========================================================
 # UI 卡片渲染層
 # =========================================================
 def _metric_tag(val, good_cond, bad_cond, good_txt: str, mid_txt: str, bad_txt: str, empty_txt: str = "無資料") -> str:
@@ -2529,6 +2737,64 @@ def render_etf_prediction_card(rank: int, cand: ETFPredictionCandidate) -> None:
     )
 
 
+def render_value_top10_card(rank: int, pick: ValueTopPick) -> None:
+    """渲染單檔【當日績優價值佈局 Top 10】排行卡片（凸顯體質分數與布局價位）"""
+    a = pick.analysis
+    q = a.static_quality
+    f = a.forward_outlook
+    r = a.risk_control
+    tgt_pct = (a.target_p / a.close - 1.0) * 100.0
+    q_col = "#3fb950" if pick.quality_score >= 82 else ("#58a6ff" if pick.quality_score >= 68 else "#e3b341")
+    r_icon, _, _, _ = get_risk_light(r.sri_risk)
+    hl_html = "".join([f"<div>✨ {h}</div>" for h in pick.highlights])
+
+    _render_html(
+        f"""<div class="value-top-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>
+                <span class="badge-blue" style="font-size:0.86rem;">NO.{rank}</span>
+                <span style="font-size:1.25rem; font-weight:700; color:#f0f6fc; margin-left:4px;">{pick.display_name}</span>
+                <span class="{pick.tier_badge_cls}" style="margin-left:6px;">{pick.tier_badge}</span>
+                <span class="{a.action_badge_cls}" style="margin-left:2px;">{a.action_tag}</span>
+            </div>
+            <div style="text-align:right;">
+                <span style="font-size:0.78rem; color:#8b949e;">靜態體質分數</span>
+                <span style="font-size:1.50rem; font-weight:700; color:{q_col}; margin-left:4px;">{pick.quality_score}</span>
+                <span style="font-size:0.85rem; color:#8b949e;">/ 100 【{q.rating}】</span>
+            </div>
+        </div>
+        <div class="metric-grid" style="margin-top:10px;">
+            <div class="metric-box">
+                <div class="m-label">綜合選股總分</div>
+                <div class="m-val" style="color:#3fb950;">{a.total_score}</div>
+                <div class="m-note">前瞻 {f.outlook_score} / 動能 {a.dynamic_momentum.dynamic_score}</div>
+            </div>
+            <div class="metric-box">
+                <div class="m-label">ROE / 營益率</div>
+                <div class="m-val" style="font-size:0.92rem;">{_fmt_num(q.roe_pct, '%')} / {_fmt_num(q.op_margin_pct, '%')}</div>
+                <div class="m-note">營收年增 {_fmt_num(q.rev_growth_pct, '%', signed=True)}</div>
+            </div>
+            <div class="metric-box">
+                <div class="m-label">本益比 / 殖利率</div>
+                <div class="m-val" style="font-size:0.92rem;">{_fmt_num(q.pe, 'x')} / {_fmt_num(q.div_yield_pct, '%')}</div>
+                <div class="m-note">風控 {r_icon} 安全分 {r.risk_safety_score}</div>
+            </div>
+            <div class="metric-box">
+                <div class="m-label">收盤 / 觀察買點</div>
+                <div class="m-val" style="font-size:0.88rem; color:#58a6ff;">{a.close:.1f} / {a.entry_zone_low:.1f}~{a.entry_zone_high:.1f}</div>
+                <div class="m-note">20日均價回測區</div>
+            </div>
+            <div class="metric-box">
+                <div class="m-label">波段目標 / 防守</div>
+                <div class="m-val" style="font-size:0.88rem;">{a.target_p:.1f} ({tgt_pct:+.1f}%) / {a.stop_p:.1f}</div>
+                <div class="m-note">參考上檔與防守價</div>
+            </div>
+        </div>
+        <div class="health-list">{hl_html}</div>
+        </div>"""
+    )
+
+
 def render_dark_chart(res: ComprehensiveStockResult) -> None:
     df = res.hist_df
     fig = make_subplots(
@@ -2574,26 +2840,29 @@ with st.sidebar:
         help="若遇到免費限流，可至 finmindtrade.com 免費申請 Token 填入。",
     )
     st.caption(
-        "v12.0 核心權重架構：\n"
+        "v13.0 核心權重架構：\n"
         "• 🏛️ 靜態體質因子：25%（ROE、營益率、營收成長、PE、殖利率）\n"
         "• ⚡ 動態動能因子：30%（RS相對大盤、ATR壓縮突破、法人吸納、投信連買）\n"
         "• 🔮 未來前瞻因子：25%（Forward PE 獲利預估、目標價空間、營收加速 + 美股費半/納指/債/金/油/BTC領先指標）\n"
         "• 🛡️ 風控安全邊際：20%（個股下行風險與總經系統風險）\n\n"
-        "v12.0 新增功能：\n"
-        "• 🎯 ETF 潛力換股預測（兩階段漏斗架構，支援 0056 規則模擬與 00981A / 00403A 主動式持倉 DNA 逆向模仿）"
+        "v13.0 新增功能：\n"
+        "• 💎 當日績優價值 Top 10：一鍵全市場掃描，自動挑出『績優價值佈局』中靜態體質分數最強的前 10 檔個股（附 CSV 匯出）\n"
+        "• 🎯 ETF 潛力換股預測：支援 0056 規則模擬與 00981A / 00403A 主動式持倉 DNA 逆向模仿"
     )
 
 
 # =========================================================
-# 主介面：三分頁（單股診斷 / 多股排行 / ETF 潛力換股預測）
+# 主介面：四分頁（單股診斷 / 績優價值 Top 10 / 多股排行 / ETF 潛力預測）
 # =========================================================
-st.markdown("## 🚀 台股量化選股與 ETF 潛力預測引擎 v12.0")
-tab1, tab2, tab3 = st.tabs([
-    "🔍 單股體質與前瞻診斷",
-    "🏆 多股批量選股排行",
+st.markdown("## 🚀 台股量化選股與體質分析引擎 v13.0")
+tab1, tab_val10, tab2, tab3 = st.tabs([
+    "🔍 單股體質診斷",
+    "💎 當日績優價值 Top 10",
+    "🏆 多股批量排行",
     "🎯 ETF 潛力換股預測",
 ])
 engine = QuantStockSelectionEngine()
+value_scanner = QualityValueTop10Scanner(engine)
 etf_predictor = ETFMimicPredictor(engine)
 
 # ---------------------------------------------------------
@@ -2661,6 +2930,181 @@ with tab1:
 
             except Exception as e:
                 st.error(f"分析失敗：{e}")
+
+# ---------------------------------------------------------
+# 分頁 2（新增）：一鍵產生當日「績優價值佈局」體質最強 Top 10
+# ---------------------------------------------------------
+with tab_val10:
+    today_str = datetime.date.today().strftime("%Y-%m-%d")
+    st.markdown(f"### 💎 當日績優價值佈局股｜體質分數最強 Top 10（{today_str}）")
+    st.caption(
+        "兩階段漏斗引擎：先從全台股即時估值快照中初篩高流動性、獲利穩健與合理本益比標的，"
+        "再逐檔執行四維深度評估（體質＋動能＋未來前瞻＋20%風控），依『績優價值佈局達標優先 → 靜態體質分數由高到低』產生前 10 名。"
+    )
+
+    with st.expander("⚙️ 進階篩選門檻微調（預設已最佳化，可直接點擊下方一鍵產生）", expanded=False):
+        v_col1, v_col2, v_col3 = st.columns(3)
+        with v_col1:
+            val_scope = st.selectbox(
+                "掃描市場範圍",
+                options=["全市場（上市＋上櫃）", "僅上市中大型股"],
+                index=0,
+            )
+            val_scan_limit = st.select_slider(
+                "第二關深度評估池檔數",
+                options=[25, 35, 45],
+                value=35,
+                help="檔數越多覆蓋越廣，35 檔約需 25～40 秒。",
+            )
+        with v_col2:
+            val_min_q = st.slider("達標最低體質分數", min_value=60, max_value=80, value=68, step=2)
+            val_max_pe = st.slider("第一關本益比上限 (PE)", min_value=16, max_value=40, value=28, step=2)
+        with v_col3:
+            val_min_yield = st.slider("第一關殖利率初篩 (%)", min_value=0.0, max_value=5.0, value=2.0, step=0.5)
+
+    if st.button("⚡ 一鍵產生當日【績優價值佈局】體質最強 Top 10", type="primary", use_container_width=True):
+        st_box = st.empty()
+        p_bar = st.progress(0)
+
+        st_box.caption("📡 [第一階段] 正在向證交所／櫃買中心擷取全台股估值、殖利率與流動性快照...")
+        mkt_df, mkt_snap_msg = fetch_tw_market_snapshot()
+        p_bar.progress(0.12)
+
+        def _on_val_progress(cur_i: int, tot_n: int, tid_str: str):
+            st_box.caption(f"🔬 [第二階段深度體質評估] ({cur_i}/{tot_n}) 正在解析 {tid_str} 財報護城河、前瞻成長與風控...")
+            p_bar.progress(0.12 + 0.88 * (cur_i / max(tot_n, 1)))
+
+        top10_picks, all_val_picks = value_scanner.run_top10_scan(
+            market_df=mkt_df,
+            market_scope=val_scope,
+            max_pe=float(val_max_pe),
+            min_yield=float(val_min_yield),
+            scan_limit=int(val_scan_limit),
+            min_quality_score=int(val_min_q),
+            progress_cb=_on_val_progress,
+        )
+        p_bar.empty()
+        st_box.empty()
+
+        st.session_state["daily_value_top10"] = {
+            "run_date": today_str,
+            "run_time": datetime.datetime.now().strftime("%H:%M:%S"),
+            "snap_msg": mkt_snap_msg,
+            "scanned_cnt": len(all_val_picks),
+            "strict_cnt": sum(1 for p in all_val_picks if p.is_strict_qualified),
+            "top10": top10_picks,
+            "all_picks": all_val_picks,
+        }
+
+    if "daily_value_top10" in st.session_state:
+        dv = st.session_state["daily_value_top10"]
+        top10: List[ValueTopPick] = dv["top10"]
+
+        st.caption(
+            f"產生時間：{dv['run_date']} {dv['run_time']} ｜ {dv['snap_msg']} ｜ "
+            f"完成深度體質評估 {dv['scanned_cnt']} 檔（嚴格達標 {dv['strict_cnt']} 檔）"
+        )
+
+        if not top10:
+            st.warning("本次掃描未取得有效結果，請確認網路連線後重試。")
+        else:
+            avg_q = np.mean([p.quality_score for p in top10])
+            avg_tot = np.mean([p.total_score for p in top10])
+            dy_vals = [p.analysis.static_quality.div_yield_pct for p in top10 if p.analysis.static_quality.div_yield_pct is not None]
+            avg_dy = np.mean(dy_vals) if dy_vals else None
+
+            _render_html(
+                f"""<div class="hero-card">
+                <div class="card-title">📊 當日 Top 10 績優價值佈局股總覽摘要</div>
+                <div class="metric-grid" style="margin-top:10px;">
+                    <div class="metric-box">
+                        <div class="m-label">嚴格達標檔數</div>
+                        <div class="m-val" style="color:#3fb950;">{dv['strict_cnt']} 檔</div>
+                        <div class="m-note">共評估 {dv['scanned_cnt']} 檔</div>
+                    </div>
+                    <div class="metric-box">
+                        <div class="m-label">Top 10 平均體質</div>
+                        <div class="m-val" style="color:#58a6ff;">{avg_q:.1f}</div>
+                        <div class="m-note">滿分 100 分</div>
+                    </div>
+                    <div class="metric-box">
+                        <div class="m-label">Top 10 平均總分</div>
+                        <div class="m-val" style="color:#d2a8ff;">{avg_tot:.1f}</div>
+                        <div class="m-note">四維綜合評分</div>
+                    </div>
+                    <div class="metric-box">
+                        <div class="m-label">Top 10 平均殖利率</div>
+                        <div class="m-val" style="color:#e3b341;">{_fmt_num(avg_dy, '%')}</div>
+                        <div class="m-note">現金股息保護</div>
+                    </div>
+                </div>
+                </div>"""
+            )
+
+            # 彙整 Top 10 總表並提供 CSV 一鍵匯出
+            summary_rows = []
+            for rank_idx, p in enumerate(top10, start=1):
+                a = p.analysis
+                q = a.static_quality
+                tgt_pct = (a.target_p / a.close - 1.0) * 100.0
+                summary_rows.append(
+                    {
+                        "名次": rank_idx,
+                        "標的": p.display_name,
+                        "狀態": p.tier_badge,
+                        "體質分數": p.quality_score,
+                        "體質評級": q.rating,
+                        "綜合總分": a.total_score,
+                        "未來前瞻": a.forward_outlook.outlook_score,
+                        "動態動能": a.dynamic_momentum.dynamic_score,
+                        "風控安全": a.risk_control.risk_safety_score,
+                        "ROE(%)": q.roe_pct,
+                        "營益率(%)": q.op_margin_pct,
+                        "PE(x)": q.pe,
+                        "殖利率(%)": q.div_yield_pct,
+                        "收盤價": a.close,
+                        "觀察布局區": f"{a.entry_zone_low:.1f}~{a.entry_zone_high:.1f}",
+                        "波段目標": f"{a.target_p:.1f} ({tgt_pct:+.1f}%)",
+                        "防守價": a.stop_p,
+                    }
+                )
+            top10_df = pd.DataFrame(summary_rows)
+            st.dataframe(top10_df, use_container_width=True, hide_index=True)
+
+            csv_bytes = top10_df.to_csv(index=False).encode("utf-8-sig")
+            st.download_button(
+                label="📥 下載當日績優價值 Top 10 報表 (.csv)",
+                data=csv_bytes,
+                file_name=f"tw_value_top10_{dv['run_date']}.csv",
+                mime="text/csv",
+                use_container_width=True,
+            )
+
+            st.markdown("#### 🏅 Top 10 體質最強個股逐檔解析")
+            for rank_idx, p in enumerate(top10, start=1):
+                render_value_top10_card(rank_idx, p)
+
+            with st.expander(f"📋 查看本次深度評估全部 {len(dv['all_picks'])} 檔完整體質排行"):
+                all_rows = []
+                for p in dv["all_picks"]:
+                    a = p.analysis
+                    q = a.static_quality
+                    all_rows.append(
+                        {
+                            "標的": p.display_name,
+                            "狀態": p.tier_badge,
+                            "定位": a.action_tag,
+                            "體質分數": p.quality_score,
+                            "綜合總分": a.total_score,
+                            "ROE(%)": q.roe_pct,
+                            "PE(x)": q.pe,
+                            "殖利率(%)": q.div_yield_pct,
+                            "風控安全": a.risk_control.risk_safety_score,
+                            "收盤價": a.close,
+                        }
+                    )
+                st.dataframe(pd.DataFrame(all_rows), use_container_width=True, hide_index=True)
+
 
 # ---------------------------------------------------------
 # 分頁 2：多股批量選股排行
