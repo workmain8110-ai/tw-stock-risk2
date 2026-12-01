@@ -24,11 +24,11 @@ warnings.filterwarnings("ignore")
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
 # =========================================================
-# 頁面基本設定與黑底質感 CSS（選股與體質分析優先排版）
+# 頁面基本設定與深藍科技質感 CSS（高仿行動版台股籌碼儀表板 v15.0）
 # =========================================================
 st.set_page_config(
-    page_title="台股量化選股、10日績優價值 Top 10 與診斷報告引擎 v14.0",
-    page_icon="🚀",
+    page_title="台股全方位籌碼與量化選股儀表板 v15.0",
+    page_icon="📈",
     layout="centered",
     initial_sidebar_state="collapsed",
 )
@@ -40,57 +40,245 @@ def _render_html(html: str) -> None:
     st.markdown(clean, unsafe_allow_html=True)
 
 
-# 自訂深色主題樣式
+# 深藍行動優先樣式（台股紅漲綠跌配色、2欄迷你折線圖卡、3欄熱力圖、膠囊導覽列）
 _render_html(
     """
     <style>
-    .stApp { background-color: #0b0e14; color: #e6edf3; }
+    .stApp { background-color: #0a101d; color: #e6edf3; }
+    .block-container { padding-top: 1.1rem; padding-bottom: 2.5rem; max-width: 780px; }
+
+    /* 頂部 2x5 導覽按鈕客製化 */
+    div[data-testid="stButton"] > button[kind="secondary"] {
+        background-color: #131d2e;
+        color: #9fb0c7;
+        border: 1px solid #223149;
+        border-radius: 10px;
+        font-size: 0.84rem;
+        font-weight: 600;
+        padding: 0.35rem 0.25rem;
+        transition: all 0.15s ease;
+    }
+    div[data-testid="stButton"] > button[kind="secondary"]:hover {
+        border-color: #38bdf8;
+        color: #f0f6fc;
+        background-color: #19263c;
+    }
+    div[data-testid="stButton"] > button[kind="primary"] {
+        background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
+        color: #ffffff;
+        border: 1px solid #38bdf8;
+        border-radius: 10px;
+        font-size: 0.84rem;
+        font-weight: 700;
+        padding: 0.35rem 0.25rem;
+        box-shadow: 0 0 12px rgba(56, 189, 248, 0.25);
+    }
+
+    /* 台股標準紅漲綠跌 */
+    .tw-up { color: #ff5c5c !important; }
+    .tw-down { color: #2ecc71 !important; }
+    .tw-flat { color: #94a3b8 !important; }
+
+    /* 基礎卡片 */
+    .dash-panel {
+        background-color: #111a2a;
+        border: 1px solid #223149;
+        border-radius: 14px;
+        padding: 16px 16px 14px 16px;
+        margin-bottom: 14px;
+    }
+    .panel-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 12px;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    .panel-title { font-size: 1.05rem; font-weight: 700; color: #f0f6fc; }
+    .date-pill {
+        background: rgba(56, 189, 248, 0.14);
+        color: #38bdf8;
+        border: 1px solid rgba(56, 189, 248, 0.30);
+        border-radius: 999px;
+        padding: 2px 10px;
+        font-size: 0.76rem;
+        font-weight: 600;
+    }
+    .mkt-pill {
+        background: rgba(99, 102, 241, 0.22);
+        color: #a5b4fc;
+        border-radius: 8px;
+        padding: 2px 8px;
+        font-size: 0.72rem;
+        font-weight: 600;
+        margin-left: 6px;
+    }
+
+    /* 首頁：2 欄即時行情 & 國際指標（含迷你 SVG 折線圖） */
+    .spark-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+        margin-top: 8px;
+        margin-bottom: 14px;
+    }
+    .spark-card {
+        background-color: #131d2e;
+        border: 1px solid #223149;
+        border-radius: 12px;
+        padding: 12px 13px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+    }
+    .spark-card-hl {
+        border-color: rgba(46, 204, 113, 0.45);
+        background: linear-gradient(155deg, #131d2e 0%, #11222a 100%);
+    }
+    .spark-top {
+        font-size: 0.76rem;
+        color: #9fb0c7;
+        margin-bottom: 6px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .spark-body {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 6px;
+    }
+    .spark-price { font-size: 1.18rem; font-weight: 800; color: #f8fafc; line-height: 1.15; }
+    .spark-chg { font-size: 0.78rem; font-weight: 700; margin-top: 3px; }
+    .spark-svg { width: 76px; height: 34px; flex-shrink: 0; }
+
+    /* 2 欄數據瓷磚（法人 / 融資 / 期貨） */
+    .stat-grid-2 {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+        margin-bottom: 10px;
+    }
+    .stat-tile {
+        background-color: #172336;
+        border: 1px solid #253650;
+        border-radius: 12px;
+        padding: 13px 14px;
+    }
+    .stat-tile-focus {
+        border-color: #38bdf8;
+        box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.25);
+    }
+    .st-lbl { font-size: 0.78rem; color: #9fb0c7; margin-bottom: 5px; }
+    .st-val { font-size: 1.38rem; font-weight: 800; line-height: 1.2; }
+    .st-sub { font-size: 0.74rem; color: #8b9bb4; margin-top: 5px; line-height: 1.45; }
+
+    /* 法人橫向比例條 */
+    .bar-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 8px 0;
+        font-size: 0.82rem;
+    }
+    .bar-name { width: 84px; color: #cbd5e1; flex-shrink: 0; }
+    .bar-track {
+        flex: 1;
+        height: 8px;
+        background-color: #0b111c;
+        border-radius: 999px;
+        overflow: hidden;
+    }
+    .bar-fill { height: 100%; border-radius: 999px; }
+    .bar-num { width: 92px; text-align: right; font-weight: 700; flex-shrink: 0; }
+
+    /* 熱力圖 3 欄方塊 */
+    .heat-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+        margin-top: 10px;
+        margin-bottom: 12px;
+    }
+    .heat-tile {
+        border-radius: 10px;
+        padding: 14px 8px;
+        text-align: center;
+        border: 1px solid rgba(255,255,255,0.08);
+    }
+    .heat-name { font-size: 0.84rem; font-weight: 700; color: #ffffff; }
+    .heat-pct { font-size: 0.90rem; font-weight: 800; color: #ffffff; margin-top: 4px; }
+    .heat-sub { font-size: 0.68rem; color: rgba(255,255,255,0.78); margin-top: 2px; }
+
+    /* 主動式 ETF 2x3 卡片 */
+    .etf-mini-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 9px;
+        margin-bottom: 12px;
+    }
+    .etf-mini-card {
+        background-color: #131d2e;
+        border: 1px solid #24344d;
+        border-radius: 12px;
+        padding: 11px 13px;
+    }
+    .etf-mini-card-active {
+        border-color: #38bdf8;
+        background: linear-gradient(145deg, #132238 0%, #101b2c 100%);
+    }
+    .etf-code { font-size: 0.92rem; font-weight: 700; color: #38bdf8; }
+    .etf-meta { font-size: 0.74rem; color: #9fb0c7; margin-top: 3px; }
+
+    /* 沿用並美化 v14.0 選股與體質卡片 */
     .risk-card {
-        background-color: #161b22;
-        border: 1px solid #30363d;
+        background-color: #131d2e;
+        border: 1px solid #223149;
         border-radius: 12px;
         padding: 16px 18px;
         margin-bottom: 12px;
     }
     .hero-card {
-        background: linear-gradient(145deg, #161b22 0%, #111822 100%);
-        border: 1px solid #388bfd66;
+        background: linear-gradient(145deg, #131d2e 0%, #0f1a2d 100%);
+        border: 1px solid #38bdf866;
         border-radius: 14px;
         padding: 18px 20px;
         margin-bottom: 14px;
     }
     .etf-pick-card {
-        background: linear-gradient(145deg, #161b22 0%, #131c26 100%);
-        border: 1px solid #3fb95055;
+        background: linear-gradient(145deg, #131d2e 0%, #12212d 100%);
+        border: 1px solid #2ecc7166;
         border-radius: 12px;
         padding: 15px 18px;
         margin-bottom: 12px;
     }
     .value-top-card {
-        background: linear-gradient(145deg, #161b22 0%, #111b28 100%);
-        border: 1px solid #58a6ff66;
+        background: linear-gradient(145deg, #131d2e 0%, #112036 100%);
+        border: 1px solid #38bdf866;
         border-radius: 12px;
         padding: 15px 18px;
         margin-bottom: 12px;
     }
     .advice-card {
-        background: linear-gradient(145deg, #161b22 0%, #171d29 100%);
-        border-left: 4px solid #58a6ff;
-        border-top: 1px solid #30363d;
-        border-right: 1px solid #30363d;
-        border-bottom: 1px solid #30363d;
+        background: linear-gradient(145deg, #131d2e 0%, #162238 100%);
+        border-left: 4px solid #38bdf8;
+        border-top: 1px solid #223149;
+        border-right: 1px solid #223149;
+        border-bottom: 1px solid #223149;
         border-radius: 10px;
         padding: 15px 18px;
         margin-bottom: 12px;
     }
-    .card-title { font-size: 0.85rem; color: #8b949e; margin-bottom: 4px; }
+    .card-title { font-size: 0.85rem; color: #9fb0c7; margin-bottom: 4px; }
     .card-value { font-size: 1.85rem; font-weight: 700; line-height: 1.2; }
-    .card-sub { font-size: 0.82rem; color: #8b949e; margin-top: 6px; line-height: 1.5; }
-    .badge-red { background: rgba(255,123,114,0.18); color: #ff7b72; padding: 2px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; display: inline-block; margin: 2px 4px 2px 0; }
-    .badge-yellow { background: rgba(210,153,34,0.20); color: #e3b341; padding: 2px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; display: inline-block; margin: 2px 4px 2px 0; }
-    .badge-green { background: rgba(63,185,80,0.18); color: #3fb950; padding: 2px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; display: inline-block; margin: 2px 4px 2px 0; }
-    .badge-blue { background: rgba(88,166,255,0.18); color: #58a6ff; padding: 2px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; display: inline-block; margin: 2px 4px 2px 0; }
-    .badge-purple { background: rgba(210,168,255,0.18); color: #d2a8ff; padding: 2px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; display: inline-block; margin: 2px 4px 2px 0; }
+    .card-sub { font-size: 0.82rem; color: #9fb0c7; margin-top: 6px; line-height: 1.5; }
+    .badge-red { background: rgba(255,92,92,0.18); color: #ff6b6b; padding: 2px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; display: inline-block; margin: 2px 4px 2px 0; }
+    .badge-yellow { background: rgba(245,158,11,0.20); color: #fbbf24; padding: 2px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; display: inline-block; margin: 2px 4px 2px 0; }
+    .badge-green { background: rgba(46,204,113,0.18); color: #2ecc71; padding: 2px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; display: inline-block; margin: 2px 4px 2px 0; }
+    .badge-blue { background: rgba(56,189,248,0.18); color: #38bdf8; padding: 2px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; display: inline-block; margin: 2px 4px 2px 0; }
+    .badge-purple { background: rgba(192,132,252,0.18); color: #c084fc; padding: 2px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; display: inline-block; margin: 2px 4px 2px 0; }
     .metric-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
@@ -106,20 +294,20 @@ _render_html(
         margin-bottom: 10px;
     }
     .metric-box {
-        background-color: #0d1117;
-        border: 1px solid #21262d;
+        background-color: #0c1322;
+        border: 1px solid #1e2d45;
         border-radius: 8px;
         padding: 9px 10px;
         text-align: center;
     }
-    .m-label { font-size: 0.72rem; color: #8b949e; }
+    .m-label { font-size: 0.72rem; color: #9fb0c7; }
     .m-val { font-size: 1.05rem; font-weight: 700; color: #f0f6fc; margin: 2px 0; }
-    .m-note { font-size: 0.68rem; color: #8b949e; margin-bottom: 2px; }
+    .m-note { font-size: 0.68rem; color: #8b9bb4; margin-bottom: 2px; }
     .m-tag { font-size: 0.7rem; font-weight: 600; }
-    .tag-good { color: #3fb950; }
-    .tag-mid { color: #e3b341; }
-    .tag-bad { color: #ff7b72; }
-    .health-list { font-size: 0.84rem; color: #c9d1d9; margin-top: 6px; line-height: 1.6; }
+    .tag-good { color: #2ecc71; }
+    .tag-mid { color: #fbbf24; }
+    .tag-bad { color: #ff6b6b; }
+    .health-list { font-size: 0.84rem; color: #cbd5e1; margin-top: 6px; line-height: 1.6; }
     </style>
     """
 )
@@ -3138,7 +3326,7 @@ def build_single_stock_html_report(res: ComprehensiveStockResult) -> str:
     </tr>
   </table>
 
-  <div class="footer">台股量化選股與體質分析引擎 v14.0 自動產出 ｜ 報告產生時間：{gen_ts}</div>
+  <div class="footer">台股量化選股與體質分析引擎 v15.0 自動產出 ｜ 報告產生時間：{gen_ts}</div>
 </div>
 </body>
 </html>"""
@@ -3163,6 +3351,783 @@ def build_single_stock_csv_report(res: ComprehensiveStockResult) -> bytes:
     )
     return df_out.to_csv(index=False).encode("utf-8-sig")
 
+
+
+# =========================================================
+# v15.0 新增模組：行動版全市場即時看板（首頁 / 法人 / 融資 / 期貨 / 熱力圖 / 籌碼連買篩選 / 主動ETF）
+# =========================================================
+GLOBAL_QUOTES_SPEC: List[Tuple[str, str, str, int, bool]] = [
+    # (顯示名稱, Yahoo代號, 後綴, 小數位, 是否高光邊框)
+    ("🇹🇼 加權指數", "^TWII", "", 2, True),
+    ("🇹🇼 櫃買指數", "^TWOII", "", 2, True),
+    ("🇺🇸 那斯達克期貨", "NQ=F", "", 2, False),
+    ("🇺🇸 S&P 500 期貨", "ES=F", "", 2, False),
+    ("🇺🇸 道瓊期貨", "YM=F", "", 2, False),
+    ("🇯🇵 日經 225", "^N225", "", 2, False),
+    ("🇰🇷 韓國綜合", "^KS11", "", 2, False),
+    ("🇭🇰 恆生指數", "^HSI", "", 2, False),
+    ("🇺🇸 台積電 ADR", "TSM", "", 2, False),
+    ("🇺🇸 費城半導體", "^SOX", "", 2, False),
+    ("🇺🇸 那斯達克", "^IXIC", "", 2, False),
+    ("💱 美元 / 台幣", "TWD=X", "", 3, False),
+    ("😱 VIX 恐慌", "^VIX", "", 2, False),
+    ("🥇 黃金期貨", "GC=F", "", 2, False),
+    ("₿ 比特幣 BTC", "BTC-USD", "", 0, False),
+    ("🛢️ WTI 原油", "CL=F", "", 2, False),
+    ("🛢️ 布蘭特原油", "BZ=F", "", 2, False),
+    ("💵 美債5年利率", "^FVX", "%", 3, False),
+    ("💵 美債10年利率", "^TNX", "%", 3, False),
+    ("💵 美債30年利率", "^TYX", "%", 3, False),
+]
+
+ACTIVE_ETF_SHOWCASE: List[Dict] = [
+    {
+        "code": "00981A",
+        "name": "統一增長",
+        "preset_key": "00981A 主動式科技成長 ETF（DNA 逆向模仿）",
+        "style": "科技成長／AI核心",
+        "default_holdings": "2330, 2454, 2382, 2308, 6669, 3017, 2383, 2345, 2059, 3653, 2368, 6223",
+    },
+    {
+        "code": "00406A",
+        "name": "中信收益",
+        "preset_key": "00403A / 自訂主動式 ETF（均衡成長＋高息 DNA 模仿）",
+        "style": "高息價值／穩健配置",
+        "default_holdings": "2330, 2454, 2881, 2891, 2882, 2317, 2357, 3034, 2379, 2603, 2382, 3711",
+    },
+    {
+        "code": "00403A",
+        "name": "統一升級50",
+        "preset_key": "00403A / 自訂主動式 ETF（均衡成長＋高息 DNA 模仿）",
+        "style": "市值龍頭／產業升級",
+        "default_holdings": "2330, 2317, 2454, 2308, 2881, 2891, 2383, 3017, 2345, 2404, 3044, 2449",
+    },
+    {
+        "code": "00991A",
+        "name": "復華未來50",
+        "preset_key": "00981A 主動式科技成長 ETF（DNA 逆向模仿）",
+        "style": "前瞻趨勢／高彈性成長",
+        "default_holdings": "2330, 2454, 2382, 6669, 3661, 5274, 3017, 3324, 2383, 6274, 2345, 2360",
+    },
+    {
+        "code": "00982A",
+        "name": "群益強棒",
+        "preset_key": "00981A 主動式科技成長 ETF（DNA 逆向模仿）",
+        "style": "動能強勢／主流輪動",
+        "default_holdings": "2330, 2317, 2382, 3231, 3017, 2368, 2383, 2449, 3711, 2308, 1519, 2404",
+    },
+    {
+        "code": "00980A",
+        "name": "野村優選",
+        "preset_key": "00403A / 自訂主動式 ETF（均衡成長＋高息 DNA 模仿）",
+        "style": "基本面護城河精選",
+        "default_holdings": "2330, 2454, 2308, 2395, 2059, 3008, 2379, 2881, 2886, 1216, 2912, 2345",
+    },
+]
+
+TECH_THEME_GROUPS: Dict[str, List[str]] = {
+    "AI 伺服器": ["2382", "3231", "6669", "2317", "2376", "2356", "2357"],
+    "銅箔基板 PCB": ["2383", "6274", "2368", "3044", "3037", "8046", "2313", "4958"],
+    "散熱模組": ["3017", "3324", "3653", "2421", "3013"],
+    "先進封裝設備": ["3131", "3583", "6187", "2404", "6196", "6139", "2360"],
+    "IC 設計": ["2454", "3034", "2379", "3661", "5274", "3443", "3529", "2458"],
+    "晶圓與封測": ["2330", "2303", "3711", "2449", "6239", "6223", "6515"],
+    "網通與電源": ["2345", "2308", "2301", "6285", "2385"],
+    "重電與綠能": ["1519", "1513", "1503", "1504", "2371"],
+    "金融權值": ["2881", "2882", "2891", "2886", "2884", "2885", "2890", "2892"],
+    "航運雙雄": ["2603", "2609", "2615", "2618", "2610"],
+    "記憶體族群": ["8299", "2408", "2344", "2337", "3260"],
+    "軸承與光學": ["3376", "6805", "3008", "2059", "6176"],
+}
+
+US_SECTOR_ETFS: List[Tuple[str, str]] = [
+    ("科技 XLK", "XLK"),
+    ("半導體 SOXX", "SOXX"),
+    ("金融 XLF", "XLF"),
+    ("能源 XLE", "XLE"),
+    ("醫療 XLV", "XLV"),
+    ("工業 XLI", "XLI"),
+    ("非必需消費 XLY", "XLY"),
+    ("必需消費 XLP", "XLP"),
+    ("通訊服務 XLC", "XLC"),
+    ("原物料 XLB", "XLB"),
+    ("公用事業 XLU", "XLU"),
+    ("房地產 XLRE", "XLRE"),
+]
+
+
+def _tw_color_cls(val: Optional[float]) -> str:
+    """台股紅漲綠跌 CSS 類別"""
+    if val is None or pd.isna(val) or abs(val) < 1e-9:
+        return "tw-flat"
+    return "tw-up" if val > 0 else "tw-down"
+
+
+def _tw_color_hex(val: Optional[float]) -> str:
+    """台股紅漲綠跌色碼"""
+    if val is None or pd.isna(val) or abs(val) < 1e-9:
+        return "#94a3b8"
+    return "#ff5c5c" if val > 0 else "#2ecc71"
+
+
+def _build_mini_sparkline_svg(values: List[float], color: str) -> str:
+    """產生與截圖同款的精簡迷你折線圖 SVG（含微透明漸層陰影）"""
+    clean = [float(v) for v in values if v is not None and np.isfinite(v)]
+    if len(clean) < 2:
+        return ""
+    w, h = 76, 34
+    pad = 3
+    vmin, vmax = min(clean), max(clean)
+    span = vmax - vmin if (vmax - vmin) > 1e-9 else 1.0
+
+    pts = []
+    for i, v in enumerate(clean):
+        x = pad + (i / (len(clean) - 1)) * (w - 2 * pad)
+        y = pad + (1.0 - (v - vmin) / span) * (h - 2 * pad)
+        pts.append((x, y))
+
+    poly_str = " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
+    area_str = f"{pts[0][0]:.1f},{h} " + poly_str + f" {pts[-1][0]:.1f},{h}"
+    fill_rgba = "rgba(255,92,92,0.16)" if color == "#ff5c5c" else ("rgba(46,204,113,0.16)" if color == "#2ecc71" else "rgba(148,163,184,0.12)")
+
+    return (
+        f'<svg class="spark-svg" viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg">'
+        f'<polygon points="{area_str}" fill="{fill_rgba}" />'
+        f'<polyline fill="none" stroke="{color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" points="{poly_str}" />'
+        f'</svg>'
+    )
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def fetch_global_sparkline_quotes() -> List[Dict]:
+    """批次擷取首頁 20 項台股與國際重點指標＋近 20 筆走勢（供迷你折線圖渲染）"""
+    symbols = [item[1] for item in GLOBAL_QUOTES_SPEC]
+    raw_df = pd.DataFrame()
+    try:
+        raw_df = yf.download(
+            tickers=symbols,
+            period="1mo",
+            interval="1d",
+            group_by="ticker",
+            auto_adjust=False,
+            progress=False,
+            threads=True,
+        )
+    except Exception:
+        raw_df = pd.DataFrame()
+
+    results: List[Dict] = []
+    for label, sym, suffix, dec, hl in GLOBAL_QUOTES_SPEC:
+        series = pd.Series(dtype=float)
+        try:
+            if not raw_df.empty:
+                if isinstance(raw_df.columns, pd.MultiIndex) and sym in raw_df.columns.get_level_values(0):
+                    sub = raw_df[sym]
+                    if "Close" in sub.columns:
+                        series = pd.to_numeric(sub["Close"], errors="coerce").dropna()
+                elif "Close" in raw_df.columns and len(symbols) == 1:
+                    series = pd.to_numeric(raw_df["Close"], errors="coerce").dropna()
+        except Exception:
+            series = pd.Series(dtype=float)
+
+        if series.empty:
+            # 單支備援抓取
+            try:
+                d_one = yf.Ticker(sym).history(period="1mo")
+                if d_one is not None and not d_one.empty and "Close" in d_one.columns:
+                    series = pd.to_numeric(d_one["Close"], errors="coerce").dropna()
+            except Exception:
+                pass
+
+        if len(series) >= 1:
+            # 美債殖利率在 yfinance 上偶爾為 10 倍數值（如 42.3 代表 4.23%），自動正規化
+            if sym in ("^FVX", "^TNX", "^TYX") and float(series.median()) > 15.0:
+                series = series / 10.0
+            last_val = float(series.iloc[-1])
+            prev_val = float(series.iloc[-2]) if len(series) >= 2 else last_val
+            chg = last_val - prev_val
+            chg_pct = (chg / prev_val * 100.0) if abs(prev_val) > 1e-9 else 0.0
+            ts_str = pd.to_datetime(series.index[-1]).strftime("%m/%d")
+            spark_vals = series.tail(18).tolist()
+        else:
+            last_val, chg, chg_pct, ts_str, spark_vals = None, None, None, "--/--", []
+
+        results.append(
+            {
+                "label": label,
+                "symbol": sym,
+                "suffix": suffix,
+                "dec": dec,
+                "highlight": hl,
+                "price": last_val,
+                "chg": chg,
+                "chg_pct": chg_pct,
+                "ts": ts_str,
+                "spark": spark_vals,
+            }
+        )
+    return results
+
+
+@st.cache_data(ttl=1200, show_spinner=False)
+def fetch_twse_institutional_summary(market_type: str, token: str) -> Dict:
+    """
+    取得「三大法人買賣超」總覽與近 15 日趨勢：
+    - 上市 (TWSE)：優先呼叫證交所官方 BFI82U，並搭配 FinMind 補齊 15 日歷史走勢
+    - 上櫃 (TPEx)：呼叫櫃買中心 / FinMind 補齊
+    """
+    today = datetime.date.today()
+    fm_start = (today - datetime.timedelta(days=45)).strftime("%Y-%m-%d")
+    end_str = (today + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
+
+    summary: Dict = {
+        "date": today.strftime("%Y/%m/%d"),
+        "source": "TWSE 官方",
+        "items": {},
+        "total": None,
+        "history_df": pd.DataFrame(),
+    }
+
+    headers = {"User-Agent": "Mozilla/5.0"}
+
+    # 1. 優先嘗試證交所官方 BFI82U（上市）
+    if market_type == "上市 (TWSE)":
+        for back_d in range(0, 7):
+            q_day = today - datetime.timedelta(days=back_d)
+            if q_day.weekday() >= 5:
+                continue
+            ymd = q_day.strftime("%Y%m%d")
+            try:
+                r = requests.get(
+                    "https://www.twse.com.tw/rwd/zh/fund/BFI82U",
+                    params={"response": "json", "dayDate": ymd, "type": "day"},
+                    timeout=8,
+                    headers=headers,
+                )
+                if r.status_code == 200:
+                    j = r.json()
+                    if j.get("stat") == "OK" and j.get("data"):
+                        parsed = {}
+                        tot_row = None
+                        for row in j["data"]:
+                            nm = str(row[0]).strip()
+                            b = (_safe_float(row[1]) or 0.0) / 1e8
+                            s = (_safe_float(row[2]) or 0.0) / 1e8
+                            net = (_safe_float(row[3]) or 0.0) / 1e8
+                            if "外資及陸資(不含" in nm or nm == "外資及陸資":
+                                parsed["外資及陸資"] = {"buy": b, "sell": s, "net": net}
+                            elif "投信" in nm:
+                                parsed["投信"] = {"buy": b, "sell": s, "net": net}
+                            elif "自營商(自行" in nm:
+                                parsed["自營商 (自行)"] = {"buy": b, "sell": s, "net": net}
+                            elif "自營商(避險" in nm:
+                                parsed["自營商 (避險)"] = {"buy": b, "sell": s, "net": net}
+                            elif "合計" in nm:
+                                tot_row = {"buy": b, "sell": s, "net": net}
+                        if parsed:
+                            summary["date"] = q_day.strftime("%Y/%m/%d")
+                            summary["items"] = parsed
+                            summary["total"] = tot_row
+                            summary["source"] = "TWSE 證交所官方 BFI82U"
+                            break
+            except Exception:
+                continue
+
+    # 2. 抓取 FinMind 近 45 日法人總表（作為歷史趨勢圖，以及若官方 API 無法連線時的完整備援）
+    df_ti, st_ti = _finmind_get("TaiwanStockTotalInstitutionalInvestors", fm_start, end_str, token)
+    if st_ti == "OK" and not df_ti.empty and "name" in df_ti.columns:
+        df_ti["date"] = pd.to_datetime(df_ti["date"])
+        df_ti["buy_b"] = pd.to_numeric(df_ti["buy"], errors="coerce").fillna(0.0) / 1e8
+        df_ti["sell_b"] = pd.to_numeric(df_ti["sell"], errors="coerce").fillna(0.0) / 1e8
+        df_ti["net_b"] = df_ti["buy_b"] - df_ti["sell_b"]
+        piv_net = df_ti.pivot_table(index="date", columns="name", values="net_b", aggfunc="sum").fillna(0.0).sort_index()
+        summary["history_df"] = piv_net.tail(15)
+
+        if not summary["items"] and not df_ti.empty:
+            last_dt = df_ti["date"].max()
+            sub = df_ti[df_ti["date"] == last_dt]
+            name_map = {
+                "Foreign_Investor": "外資及陸資",
+                "Investment_Trust": "投信",
+                "Dealer_self": "自營商 (自行)",
+                "Dealer_Hedging": "自營商 (避險)",
+            }
+            items = {}
+            tot_b = tot_s = tot_n = 0.0
+            for fm_k, zh_k in name_map.items():
+                m = sub[sub["name"] == fm_k]
+                if not m.empty:
+                    b = float(m["buy_b"].sum())
+                    s = float(m["sell_b"].sum())
+                    n = float(m["net_b"].sum())
+                    items[zh_k] = {"buy": b, "sell": s, "net": n}
+                    tot_b += b
+                    tot_s += s
+                    tot_n += n
+            if items:
+                summary["date"] = last_dt.strftime("%Y/%m/%d")
+                summary["items"] = items
+                summary["total"] = {"buy": tot_b, "sell": tot_s, "net": tot_n}
+                summary["source"] = "FinMind 全市場三大法人"
+
+    return summary
+
+
+@st.cache_data(ttl=1200, show_spinner=False)
+def fetch_twse_margin_data(token: str) -> Dict:
+    """
+    取得「信用交易總覽」與「個股融資增減 Top 30」：
+    優先呼叫證交所 MI_MARGN 官方 API，單次請求同時拿回大盤資券金額/張數與全市場個股融資增減明細。
+    """
+    today = datetime.date.today()
+    headers = {"User-Agent": "Mozilla/5.0"}
+    out: Dict = {
+        "date": today.strftime("%Y/%m/%d"),
+        "source": "TWSE 官方 MI_MARGN",
+        "overview": {},
+        "stocks_df": pd.DataFrame(),
+    }
+
+    for back_d in range(0, 7):
+        q_day = today - datetime.timedelta(days=back_d)
+        if q_day.weekday() >= 5:
+            continue
+        ymd = q_day.strftime("%Y%m%d")
+        try:
+            r = requests.get(
+                "https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN",
+                params={"response": "json", "date": ymd, "selectType": "ALL"},
+                timeout=10,
+                headers=headers,
+            )
+            if r.status_code == 200:
+                j = r.json()
+                if j.get("stat") == "OK" and j.get("tables"):
+                    tables = j["tables"]
+                    # Table 0: 信用交易統計 (融資交易單位 / 融券交易單位 / 融資金額(仟元))
+                    if len(tables) >= 1 and tables[0].get("data"):
+                        ov = {}
+                        for row in tables[0]["data"]:
+                            nm = str(row[0]).strip()
+                            buy_v = _safe_float(row[1]) or 0.0
+                            sell_v = _safe_float(row[2]) or 0.0
+                            repay_v = _safe_float(row[3]) or 0.0
+                            prev_v = _safe_float(row[4]) or 0.0
+                            curr_v = _safe_float(row[5]) or 0.0
+                            diff_v = curr_v - prev_v
+                            if "融資金額" in nm:
+                                ov["margin_amt_b"] = curr_v / 1e5       # 仟元 -> 億元
+                                ov["margin_amt_prev_b"] = prev_v / 1e5
+                                ov["margin_amt_diff_b"] = diff_v / 1e5
+                                ov["margin_amt_buy_b"] = buy_v / 1e5
+                                ov["margin_amt_sell_b"] = sell_v / 1e5
+                                ov["margin_amt_repay_b"] = repay_v / 1e5
+                            elif "融資" in nm:
+                                ov["margin_lots"] = curr_v
+                                ov["margin_lots_diff"] = diff_v
+                                ov["margin_lots_repay"] = repay_v
+                            elif "融券" in nm:
+                                ov["short_lots"] = curr_v
+                                ov["short_lots_diff"] = diff_v
+                        out["overview"] = ov
+
+                    # Table 1: 個股融資融券彙總
+                    if len(tables) >= 2 and tables[1].get("data"):
+                        s_rows = []
+                        for row in tables[1]["data"]:
+                            if len(row) < 8:
+                                continue
+                            code = str(row[0]).strip()
+                            name = str(row[1]).strip()
+                            prev_bal = _safe_float(row[5]) or 0.0
+                            curr_bal = _safe_float(row[6]) or 0.0
+                            limit_bal = _safe_float(row[7]) or 0.0
+                            diff_lots = curr_bal - prev_bal
+                            util_pct = (curr_bal / limit_bal * 100.0) if limit_bal > 0 else 0.0
+                            is_etf = code.startswith("00")
+                            s_rows.append(
+                                {
+                                    "代號": code,
+                                    "名稱": name,
+                                    "融資增減(張)": int(round(diff_lots)),
+                                    "今日餘額(張)": int(round(curr_bal)),
+                                    "使用率(%)": round(util_pct, 1),
+                                    "is_etf": is_etf,
+                                }
+                            )
+                        out["stocks_df"] = pd.DataFrame(s_rows)
+
+                    if out["overview"] or not out["stocks_df"].empty:
+                        out["date"] = q_day.strftime("%Y/%m/%d")
+                        return out
+        except Exception:
+            continue
+
+    # 備援：從 FinMind 取得大盤融資金額餘額
+    fm_start = (today - datetime.timedelta(days=20)).strftime("%Y-%m-%d")
+    end_str = (today + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
+    df_tm, st_tm = _finmind_get("TaiwanStockTotalMarginPurchaseShortSale", fm_start, end_str, token)
+    if st_tm == "OK" and not df_tm.empty:
+        df_tm["date"] = pd.to_datetime(df_tm["date"])
+        sub = df_tm[df_tm["name"] == "MarginPurchaseMoney"].sort_values("date")
+        if len(sub) >= 2:
+            curr = float(pd.to_numeric(sub.iloc[-1]["TodayBalance"], errors="coerce")) / 1e5
+            prev = float(pd.to_numeric(sub.iloc[-2]["TodayBalance"], errors="coerce")) / 1e5
+            out["date"] = sub.iloc[-1]["date"].strftime("%Y/%m/%d")
+            out["source"] = "FinMind 大盤融資備援"
+            out["overview"] = {
+                "margin_amt_b": curr,
+                "margin_amt_prev_b": prev,
+                "margin_amt_diff_b": curr - prev,
+            }
+    return out
+
+
+@st.cache_data(ttl=1200, show_spinner=False)
+def fetch_taifex_futures_summary(token: str) -> Dict:
+    """
+    取得「三大法人台指期 & 期權」與「散戶小台多空比」：
+    結合 TAIFEX OpenAPI (Put/Call Ratio) 與 FinMind 期貨三大法人/每日未平倉資料集。
+    """
+    today = datetime.date.today()
+    fm_start = (today - datetime.timedelta(days=20)).strftime("%Y-%m-%d")
+    end_str = (today + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
+    headers = {"User-Agent": "Mozilla/5.0"}
+
+    res: Dict = {
+        "date": today.strftime("%Y/%m/%d"),
+        "foreign": None,
+        "trust": None,
+        "dealer": None,
+        "pc_ratio": None,
+        "retail_mtx": None,
+        "tx_history": pd.DataFrame(),
+    }
+
+    # 1. TAIFEX OpenAPI: 選擇權 Put/Call Ratio
+    try:
+        r_pc = requests.get("https://openapi.taifex.com.tw/v1/PutCallRatio", timeout=8, headers=headers)
+        if r_pc.status_code == 200:
+            arr = r_pc.json()
+            if arr:
+                latest = arr[-1]
+                res["pc_ratio"] = {
+                    "oi_pc_pct": _safe_float(latest.get("PutCallRatio")),
+                    "vol_pc_pct": _safe_float(latest.get("PutCallVolumeRatioPercent")),
+                    "date": str(latest.get("Date", "")),
+                }
+    except Exception:
+        pass
+
+    # 2. FinMind: 台指期 (TX) 三大法人未平倉與當日交易口數
+    df_tx, st_tx = _finmind_get("TaiwanFuturesInstitutionalInvestors", fm_start, end_str, token, data_id="TX")
+    if st_tx == "OK" and not df_tx.empty:
+        df_tx["date"] = pd.to_datetime(df_tx["date"])
+        last_dt = df_tx["date"].max()
+        res["date"] = last_dt.strftime("%Y/%m/%d")
+        sub = df_tx[df_tx["date"] == last_dt]
+
+        def _extract_inst(key_substr: str) -> Optional[Dict]:
+            m = sub[sub["institutional_investors"].astype(str).str.contains(key_substr, case=False, na=False)]
+            if m.empty:
+                return None
+            r0 = m.iloc[0]
+            return {
+                "oi_long": int(_safe_float(r0.get("long_open_interest_balance_volume")) or 0),
+                "oi_short": int(_safe_float(r0.get("short_open_interest_balance_volume")) or 0),
+                "oi_net": int(_safe_float(r0.get("open_interest_net")) or 0),
+                "day_long": int(_safe_float(r0.get("long_deal_volume")) or 0),
+                "day_short": int(_safe_float(r0.get("short_deal_volume")) or 0),
+                "day_net": int(_safe_float(r0.get("long_short_deal_volume_net")) or ((_safe_float(r0.get("long_deal_volume")) or 0) - (_safe_float(r0.get("short_deal_volume")) or 0))),
+            }
+
+        res["foreign"] = _extract_inst("外資") or _extract_inst("Foreign")
+        res["trust"] = _extract_inst("投信") or _extract_inst("Trust")
+        res["dealer"] = _extract_inst("自營") or _extract_inst("Dealer")
+
+        # 外資近 15 日未平倉淨口數走勢
+        f_hist = df_tx[df_tx["institutional_investors"].astype(str).str.contains("外資|Foreign", case=False, na=False)].sort_values("date")
+        if not f_hist.empty:
+            res["tx_history"] = f_hist[["date", "open_interest_net"]].tail(15).set_index("date")
+
+    # 3. 散戶小台多空比（標準公式：-(三大法人小台淨未平倉) / 小台全市場總未平倉）
+    df_mtx_i, st_mi = _finmind_get("TaiwanFuturesInstitutionalInvestors", fm_start, end_str, token, data_id="MTX")
+    df_mtx_d, st_md = _finmind_get("TaiwanFuturesDaily", fm_start, end_str, token, data_id="MTX")
+    if st_mi == "OK" and st_md == "OK" and not df_mtx_i.empty and not df_mtx_d.empty:
+        df_mtx_i["date"] = pd.to_datetime(df_mtx_i["date"])
+        df_mtx_d["date"] = pd.to_datetime(df_mtx_d["date"])
+        common_dates = sorted(set(df_mtx_i["date"]).intersection(set(df_mtx_d["date"])))
+        if common_dates:
+            dt_use = common_dates[-1]
+            inst_net = float(pd.to_numeric(df_mtx_i[df_mtx_i["date"] == dt_use]["open_interest_net"], errors="coerce").fillna(0).sum())
+            d_sub = df_mtx_d[(df_mtx_d["date"] == dt_use) & (df_mtx_d["trading_session"] == "position")]
+            if d_sub.empty:
+                d_sub = df_mtx_d[df_mtx_d["date"] == dt_use]
+            tot_oi = float(pd.to_numeric(d_sub["open_interest"], errors="coerce").fillna(0).sum())
+            if tot_oi > 0:
+                retail_net = -inst_net
+                res["retail_mtx"] = {
+                    "ratio_pct": round(retail_net / tot_oi * 100.0, 2),
+                    "retail_net": int(round(retail_net)),
+                    "total_oi": int(round(tot_oi)),
+                }
+
+    return res
+
+
+@st.cache_data(ttl=1200, show_spinner=False)
+def fetch_tw_stock_day_changes() -> pd.DataFrame:
+    """從證交所 STOCK_DAY_ALL 一次取得全台股收盤價與單日漲跌幅（供熱力圖與籌碼連買使用）"""
+    headers = {"User-Agent": "Mozilla/5.0"}
+    try:
+        r = requests.get("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", timeout=10, headers=headers)
+        if r.status_code == 200:
+            rows = []
+            for it in r.json():
+                code = str(it.get("Code", "")).strip()
+                close_v = _safe_float(it.get("ClosingPrice"))
+                chg_v = _safe_float(it.get("Change"))
+                if close_v is None or close_v <= 0:
+                    continue
+                prev_v = close_v - (chg_v or 0.0)
+                pct_v = ((chg_v or 0.0) / prev_v * 100.0) if prev_v > 0 else 0.0
+                rows.append(
+                    {
+                        "stock_id": code,
+                        "stock_name": str(it.get("Name", "")).strip(),
+                        "close": close_v,
+                        "change": chg_v or 0.0,
+                        "pct": round(pct_v, 2),
+                        "trade_value": _safe_float(it.get("TradeValue")) or 0.0,
+                    }
+                )
+            return pd.DataFrame(rows)
+    except Exception:
+        pass
+    return pd.DataFrame()
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def fetch_tw_industry_map(token: str) -> Dict[str, str]:
+    """取得台股產業分類對照表"""
+    ind_map: Dict[str, str] = {}
+    params = {"dataset": "TaiwanStockInfo"}
+    if token:
+        params["token"] = token
+    try:
+        r = requests.get("https://api.finmindtrade.com/api/v4/data", params=params, timeout=10)
+        if r.status_code == 200:
+            j = r.json()
+            if j.get("status") == 200 and j.get("data"):
+                for item in j["data"]:
+                    sid = str(item.get("stock_id", "")).strip()
+                    cat = str(item.get("industry_category", "")).strip()
+                    if sid and cat and cat not in ("ETF", "ETN", "大盤", "Index", "存託憑證"):
+                        ind_map[sid] = cat
+    except Exception:
+        pass
+    return ind_map
+
+
+@st.cache_data(ttl=1200, show_spinner=False)
+def fetch_us_sector_heatmap() -> List[Dict]:
+    """取得美股 12 大板塊 ETF 漲跌幅熱力圖"""
+    syms = [s[1] for s in US_SECTOR_ETFS]
+    out = []
+    try:
+        df = yf.download(syms, period="5d", interval="1d", group_by="ticker", progress=False, threads=True)
+        for name, sym in US_SECTOR_ETFS:
+            pct = 0.0
+            price = None
+            try:
+                sub = df[sym]["Close"].dropna()
+                if len(sub) >= 2:
+                    price = float(sub.iloc[-1])
+                    pct = (price / float(sub.iloc[-2]) - 1.0) * 100.0
+            except Exception:
+                pass
+            out.append({"name": name, "pct": round(pct, 2), "sub": f"${price:.1f}" if price else sym, "members": []})
+    except Exception:
+        pass
+    out.sort(key=lambda x: x["pct"], reverse=True)
+    return out
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_twse_t86_streaks(lookback_days: int = 12) -> Tuple[pd.DataFrame, str]:
+    """
+    從證交所官方 T86 抓取近 10 個有效交易日之全台股三大法人買賣超，
+    直接計算全市場『外資連買 / 投信連買 / 投信首買 / 外資翻多 / 外資連賣 / 投信連賣』排行！
+    """
+    today = datetime.date.today()
+    headers = {"User-Agent": "Mozilla/5.0"}
+    daily_frames: List[Tuple[str, pd.DataFrame]] = []
+
+    for back_d in range(0, 24):
+        if len(daily_frames) >= lookback_days:
+            break
+        q_day = today - datetime.timedelta(days=back_d)
+        if q_day.weekday() >= 5:
+            continue
+        ymd = q_day.strftime("%Y%m%d")
+        try:
+            r = requests.get(
+                "https://www.twse.com.tw/rwd/zh/fund/T86",
+                params={"response": "json", "date": ymd, "selectType": "ALLBUT0999"},
+                timeout=8,
+                headers=headers,
+            )
+            if r.status_code == 200:
+                j = r.json()
+                if j.get("stat") == "OK" and j.get("data"):
+                    rows = []
+                    for row in j["data"]:
+                        if len(row) < 12:
+                            continue
+                        code = str(row[0]).strip()
+                        name = str(row[1]).strip()
+                        f_net = ((_safe_float(row[4]) or 0.0) + (_safe_float(row[7]) or 0.0)) / 1000.0  # 張
+                        t_net = (_safe_float(row[10]) or 0.0) / 1000.0  # 張
+                        rows.append({"code": code, "name": name, "f_net": f_net, "t_net": t_net})
+                    if rows:
+                        daily_frames.append((q_day.strftime("%Y/%m/%d"), pd.DataFrame(rows)))
+        except Exception:
+            continue
+
+    if not daily_frames:
+        return pd.DataFrame(), "證交所 T86 暫無資料"
+
+    latest_date = daily_frames[0][0]
+    # daily_frames[0] is newest, daily_frames[-1] is oldest
+    # Build dict per stock: code -> {name, f_seq (newest first), t_seq (newest first)}
+    stock_map: Dict[str, Dict] = {}
+    num_days = len(daily_frames)
+    for d_idx, (_, df_d) in enumerate(daily_frames):
+        for rec in df_d.itertuples(index=False):
+            if rec.code not in stock_map:
+                stock_map[rec.code] = {
+                    "code": rec.code,
+                    "name": rec.name,
+                    "f": [0.0] * num_days,
+                    "t": [0.0] * num_days,
+                }
+            stock_map[rec.code]["f"][d_idx] = rec.f_net
+            stock_map[rec.code]["t"][d_idx] = rec.t_net
+
+    def _calc_streak(seq: List[float], positive: bool = True) -> Tuple[int, float]:
+        cnt = 0
+        cum = 0.0
+        for v in seq:
+            if (positive and v > 0) or ((not positive) and v < 0):
+                cnt += 1
+                cum += v
+            else:
+                break
+        return cnt, cum
+
+    out_rows = []
+    for code, info in stock_map.items():
+        f_seq, t_seq = info["f"], info["t"]
+        f_buy_d, f_buy_cum = _calc_streak(f_seq, True)
+        f_sell_d, f_sell_cum = _calc_streak(f_seq, False)
+        t_buy_d, t_buy_cum = _calc_streak(t_seq, True)
+        t_sell_d, t_sell_cum = _calc_streak(t_seq, False)
+
+        # 投信首買：今日買超 > 50 張，且前 3 日皆 <= 0
+        t_first_buy = (t_seq[0] >= 50.0) and all(v <= 0.0 for v in t_seq[1:4])
+        # 外資翻多：今日買超 > 200 張，且前 3 日累計賣超
+        f_turn_bull = (f_seq[0] >= 200.0) and (sum(f_seq[1:4]) < -200.0)
+
+        out_rows.append(
+            {
+                "代號": code,
+                "名稱": info["name"],
+                "is_etf_or_pref": code.startswith("00") or (len(code) > 4),
+                "f_today": int(round(f_seq[0])),
+                "t_today": int(round(t_seq[0])),
+                "f_buy_days": f_buy_d,
+                "f_buy_cum": int(round(f_buy_cum)),
+                "f_sell_days": f_sell_d,
+                "f_sell_cum": int(round(f_sell_cum)),
+                "t_buy_days": t_buy_d,
+                "t_buy_cum": int(round(t_buy_cum)),
+                "t_sell_days": t_sell_d,
+                "t_sell_cum": int(round(t_sell_cum)),
+                "t_first_buy": t_first_buy,
+                "f_turn_bull": f_turn_bull,
+            }
+        )
+
+    df_streaks = pd.DataFrame(out_rows)
+    # 合併最新收盤價與漲跌幅
+    day_df = fetch_tw_stock_day_changes()
+    if not day_df.empty:
+        df_streaks = df_streaks.merge(
+            day_df[["stock_id", "close", "pct"]],
+            left_on="代號",
+            right_on="stock_id",
+            how="left",
+        ).drop(columns=["stock_id"])
+    else:
+        df_streaks["close"] = np.nan
+        df_streaks["pct"] = np.nan
+
+    return df_streaks, latest_date
+
+
+def _heat_tile_bg(pct: float) -> str:
+    """依漲跌幅回傳台股紅漲綠跌熱力圖底色（深淺分級）"""
+    if pct >= 3.0:
+        return "#dc2626"
+    if pct >= 1.5:
+        return "#b91c1c"
+    if pct >= 0.4:
+        return "#7f1d1d"
+    if pct > 0.0:
+        return "#4c1d24"
+    if pct <= -3.0:
+        return "#059669"
+    if pct <= -1.5:
+        return "#047857"
+    if pct <= -0.4:
+        return "#065f46"
+    if pct < 0.0:
+        return "#143a34"
+    return "#1e293b"
+
+
+def render_global_sparkline_grid(quotes: List[Dict], compact: bool = False) -> None:
+    """渲染 2 欄即時行情 & 國際指標卡片網格（內嵌紅綠 SVG 迷你走勢圖）"""
+    show_list = quotes[:8] if compact else quotes
+    cards_html = []
+    for q in show_list:
+        price = q["price"]
+        chg = q["chg"]
+        pct = q["chg_pct"]
+        dec = q["dec"]
+        suf = q["suffix"]
+        cls = _tw_color_cls(chg)
+        col = _tw_color_hex(chg)
+        card_extra = " spark-card-hl" if q["highlight"] else ""
+
+        if price is None:
+            p_str = "暫無資料"
+            c_str = "-- (--)"
+            svg = ""
+        else:
+            p_str = f"{price:,.{dec}f}{suf}"
+            c_str = f"{chg:+,.{dec}f} ({pct:+.2f}%)"
+            svg = _build_mini_sparkline_svg(q["spark"], col)
+
+        cards_html.append(
+            f'<div class="spark-card{card_extra}">'
+            f'<div class="spark-top">{q["label"]} ({q["ts"]})</div>'
+            f'<div class="spark-body">'
+            f'<div><div class="spark-price">{p_str}</div><div class="spark-chg {cls}">{c_str}</div></div>'
+            f'{svg}'
+            f'</div></div>'
+        )
+    _render_html(f'<div class="spark-grid">{"".join(cards_html)}</div>')
 
 # =========================================================
 # UI 卡片渲染層
@@ -3565,11 +4530,12 @@ def render_dark_chart(res: ComprehensiveStockResult) -> None:
     st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
 
 
+
 # =========================================================
-# 側邊欄：FinMind Token 與 v12.0 模型說明
+# 側邊欄：FinMind Token 與 v15.0 系統說明
 # =========================================================
 with st.sidebar:
-    st.markdown("### ⚙️ 系統設定與權重說明")
+    st.markdown("### ⚙️ 系統設定與連線狀態")
     st.text_input(
         "FinMind API Token（選填）",
         type="password",
@@ -3577,48 +4543,131 @@ with st.sidebar:
         help="若遇到免費限流，可至 finmindtrade.com 免費申請 Token 填入。",
     )
     st.caption(
-        "v14.0 核心權重架構：\n"
-        "• 🏛️ 靜態體質因子：25%（ROE、營益率、營收成長、PE、殖利率）\n"
-        "• ⚡ 動態動能因子：30%（RS相對大盤、ATR壓縮突破、法人吸納、投信連買）\n"
-        "• 🔮 未來前瞻因子：25%（Forward PE 獲利預估、目標價空間、營收加速 + 美股費半/納指/債/金/油/BTC領先指標）\n"
-        "• 🛡️ 風控安全邊際：20%（個股下行風險與總經系統風險）\n\n"
-        "v14.0 三大升級：\n"
-        "• 💎 10日績優價值 Top 10：捨棄單日雜訊，結合前 10 日整體數據、10 日籌碼與未來前瞻因子評選前 10 名\n"
-        "• 💡 單股情境劇本簡短建議：12 種實戰劇本動態診斷優勢、瓶頸與操作節奏\n"
-        "• 📄 單股報告一鍵匯出：支援可另存 PDF 之精美 HTML（含走勢圖）、Markdown 與 CSV"
+        "v15.0 行動版全方位儀表板：\n"
+        "• 視覺升級：深藍科技介面 ＋ 台股標準紅漲綠跌 ＋ 2×5 導覽列\n"
+        "• 全市場數據：即時國際指標(含迷你走勢)、三大法人買賣超、信用交易與融資 Top 30、台指期未平倉與 P/C Ratio、類股熱力圖、外資/投信連買連賣篩選\n"
+        "• 量化核心完整保留：四維體質診斷(靜25%/動30%/前瞻25%/風控20%)、12劇本簡短建議、HTML(PDF)/MD/CSV報告匯出、10日績優價值 Top 10、ETF 潛力換股預測"
     )
 
 
 # =========================================================
-# 主介面：四分頁（單股診斷 / 績優價值 Top 10 / 多股排行 / ETF 潛力預測）
+# Session State 初始化（導覽頁籤與自選股）
 # =========================================================
-st.markdown("## 🚀 台股量化選股與體質分析引擎 v14.0")
-tab1, tab_val10, tab2, tab3 = st.tabs([
-    "🔍 單股體質診斷",
-    "💎 10日績優價值 Top 10",
-    "🏆 多股批量排行",
-    "🎯 ETF 潛力換股預測",
-])
+if "nav_page" not in st.session_state:
+    st.session_state["nav_page"] = "首頁"
+if "active_stock_id" not in st.session_state:
+    st.session_state["active_stock_id"] = "2330"
+if "watchlist" not in st.session_state:
+    st.session_state["watchlist"] = ["2330", "2454", "2382", "2308", "6274", "2881"]
+if "compact_home" not in st.session_state:
+    st.session_state["compact_home"] = False
+
+
+def _jump_to_stock(code: str) -> None:
+    st.session_state["active_stock_id"] = str(code).strip().upper()
+    st.session_state["nav_page"] = "個股"
+
+
+# =========================================================
+# 頂部標題列 ＋ 一鍵更新資料按鈕 ＋ 2×5 行動版導覽按鈕列
+# =========================================================
+hdr_l, hdr_r = st.columns([3.4, 1.3])
+with hdr_l:
+    st.markdown("### 📈 台股籌碼行情 & 量化體質儀表板")
+    st.caption("資料來源：證交所 (TWSE)、櫃買中心 (TPEx)、期交所 (TAIFEX)、Yahoo & FinMind")
+with hdr_r:
+    st.write("")
+    if st.button("🔄 更新即時資料", type="primary", use_container_width=True):
+        st.cache_data.clear()
+        st.rerun()
+
+NAV_ROW_1 = ["首頁", "個股", "法人", "融資", "期貨"]
+NAV_ROW_2 = ["熱力圖", "選股", "價值Top10", "主動ETF", "批量"]
+
+for row_items in (NAV_ROW_1, NAV_ROW_2):
+    cols = st.columns(5, gap="small")
+    for c_obj, label in zip(cols, row_items):
+        with c_obj:
+            is_cur = (st.session_state["nav_page"] == label)
+            if st.button(
+                label,
+                key=f"nav_btn_{label}",
+                type=("primary" if is_cur else "secondary"),
+                use_container_width=True,
+            ):
+                st.session_state["nav_page"] = label
+                st.rerun()
+
+st.markdown("<div style='height:4px;'></div>", unsafe_allow_html=True)
+
 engine = QuantStockSelectionEngine()
 value_scanner = QualityValueTop10Scanner(engine)
 etf_predictor = ETFMimicPredictor(engine)
+token_now = get_finmind_token()
+cur_page = st.session_state["nav_page"]
 
-# ---------------------------------------------------------
-# 分頁 1：單股體質與前瞻診斷
-# ---------------------------------------------------------
-with tab1:
-    col_in, col_btn = st.columns([3, 1.2])
+
+# =========================================================
+# 頁面 1：首頁（即時行情 & 國際指標 2 欄迷你折線圖卡片）
+# =========================================================
+if cur_page == "首頁":
+    h_c1, h_c2 = st.columns([3, 1.3])
+    with h_c1:
+        st.markdown("#### 🌐 即時行情 & 國際指標")
+    with h_c2:
+        tog_lbl = "展開全部 20 項 ▾" if st.session_state["compact_home"] else "精簡顯示 ▴"
+        if st.button(tog_lbl, key="toggle_compact_home", use_container_width=True):
+            st.session_state["compact_home"] = not st.session_state["compact_home"]
+            st.rerun()
+
+    with st.spinner("正在載入台股與全球 20 項領先指標即時走勢..."):
+        quotes = fetch_global_sparkline_quotes()
+
+    render_global_sparkline_grid(quotes, compact=st.session_state["compact_home"])
+
+    # 快捷入口：我的自選股快速跳轉單股診斷
+    st.markdown("#### ⭐ 自選股快速診斷")
+    wl = st.session_state["watchlist"]
+    if wl:
+        w_cols = st.columns(min(len(wl), 6))
+        name_map_home = fetch_tw_stock_name_map(token_now)
+        for idx, code in enumerate(wl[:6]):
+            with w_cols[idx]:
+                sname = name_map_home.get(code, "")
+                btn_txt = f"{code}\n{sname[:3]}" if sname else code
+                if st.button(btn_txt, key=f"wl_jump_{code}", use_container_width=True):
+                    _jump_to_stock(code)
+                    st.rerun()
+
+
+# =========================================================
+# 頁面 2：個股（v14.0 完整單股體質診斷 ＋ 情境建議 ＋ 報告匯出）
+# =========================================================
+elif cur_page == "個股":
+    col_in, col_btn, col_wl = st.columns([2.6, 1.1, 1.0])
     with col_in:
         stock_input = st.text_input(
             "輸入台股代號（上市／上櫃自動偵測）",
-            value="2330",
+            value=st.session_state["active_stock_id"],
             placeholder="例如 2330、2382、6274",
             label_visibility="collapsed",
         )
     with col_btn:
-        run_btn = st.button("深度分析", type="primary", use_container_width=True)
+        if st.button("深度分析", type="primary", use_container_width=True):
+            st.session_state["active_stock_id"] = stock_input.strip().upper()
+    with col_wl:
+        clean_cur = stock_input.strip().upper().replace(".TW", "").replace(".TWO", "")
+        in_wl = clean_cur in st.session_state["watchlist"]
+        if st.button("★ 已自選" if in_wl else "☆ 加自選", use_container_width=True):
+            if clean_cur:
+                if in_wl:
+                    st.session_state["watchlist"].remove(clean_cur)
+                else:
+                    st.session_state["watchlist"].insert(0, clean_cur)
+                st.rerun()
 
     if stock_input.strip():
+        st.session_state["active_stock_id"] = stock_input.strip().upper()
         with st.spinner(f"正在解析 {stock_input.strip()} 靜態體質、動態動能、未來前瞻與總經指標..."):
             try:
                 res = engine.run_analysis(stock_input.strip())
@@ -3640,7 +4689,7 @@ with tab1:
                     _render_html(
                         f"""<div class="risk-card">
                         <div class="card-title">🎯 建議觀察布局區</div>
-                        <div class="card-value" style="font-size:1.35rem; color:#58a6ff;">{res.entry_zone_low:.1f} ~ {res.entry_zone_high:.1f}</div>
+                        <div class="card-value" style="font-size:1.35rem; color:#38bdf8;">{res.entry_zone_low:.1f} ~ {res.entry_zone_high:.1f}</div>
                         <div class="card-sub">參考 20 日均價與 ATR 回測</div>
                         </div>"""
                     )
@@ -3648,7 +4697,7 @@ with tab1:
                     _render_html(
                         f"""<div class="risk-card">
                         <div class="card-title">📈 波段目標價</div>
-                        <div class="card-value" style="font-size:1.35rem; color:#3fb950;">{res.target_p:.1f} <span style="font-size:0.85rem;">元</span></div>
+                        <div class="card-value" style="font-size:1.35rem; color:#ff5c5c;">{res.target_p:.1f} <span style="font-size:0.85rem;">元</span></div>
                         <div class="card-sub">潛在空間 {tgt_pct:+.1f}%</div>
                         </div>"""
                     )
@@ -3656,7 +4705,7 @@ with tab1:
                     _render_html(
                         f"""<div class="risk-card">
                         <div class="card-title">🛡️ 風控防守價</div>
-                        <div class="card-value" style="font-size:1.35rem; color:#f0883e;">{res.stop_p:.1f} <span style="font-size:0.85rem;">元</span></div>
+                        <div class="card-value" style="font-size:1.35rem; color:#2ecc71;">{res.stop_p:.1f} <span style="font-size:0.85rem;">元</span></div>
                         <div class="card-sub">下檔空間 {stop_pct:+.1f}%</div>
                         </div>"""
                     )
@@ -3667,7 +4716,7 @@ with tab1:
                 render_risk_control_card(res.risk_control)
                 render_dark_chart(res)
 
-                # 單股體質診斷一鍵輸出報告區（HTML可列印存PDF / Markdown / CSV）
+                # 單股體質診斷一鍵輸出報告區
                 st.markdown("#### 📄 輸出單股體質診斷報告")
                 clean_code = res.symbol.split(".")[0]
                 html_rep = build_single_stock_html_report(res)
@@ -3682,7 +4731,6 @@ with tab1:
                         file_name=f"stock_report_{clean_code}_{res.date}.html",
                         mime="text/html",
                         use_container_width=True,
-                        help="下載後用瀏覽器開啟，點擊右上角『列印 / 另存 PDF』即可保存為精美 PDF 報告。",
                     )
                 with dl2:
                     st.download_button(
@@ -3706,39 +4754,506 @@ with tab1:
             except Exception as e:
                 st.error(f"分析失敗：{e}")
 
-# ---------------------------------------------------------
-# 分頁 2：一鍵產生【前 10 日整體數據×籌碼×未來因子】績優價值佈局 Top 10
-# ---------------------------------------------------------
-with tab_val10:
-    today_str = datetime.date.today().strftime("%Y-%m-%d")
-    st.markdown(f"### 💎 績優價值佈局股 Top 10｜前 10 日整體數據 × 籌碼 × 未來因子（{today_str}）")
-    st.caption(
-        "已升級為 10 日多維聚合評估（不看單日雜訊）：結合【靜態體質 30% ＋ 近 10 日整體籌碼 25% ＋ 未來前瞻因子 25% ＋ 近 10 日趨勢與風控穩健度 20%】，"
-        "過濾單日假突破與籌碼背離股，挑出真正具備護城河、籌碼沉澱且具未來性的前 10 檔標的。"
+
+# =========================================================
+# 頁面 3：法人（三大法人買賣超卡片 ＋ 橫向比例長條圖 ＋ 近 15 日走勢）
+# =========================================================
+elif cur_page == "法人":
+    st.markdown("#### 🏛️ 15:00 三大法人買賣超總覽")
+    mkt_sel = st.radio(
+        "市場切換",
+        options=["上市 (TWSE)", "全市場 (FinMind)"],
+        horizontal=True,
+        label_visibility="collapsed",
     )
 
-    with st.expander("⚙️ 進階 10 日評估門檻與排序微調（預設已最佳化，可直接點擊下方一鍵產生）", expanded=False):
+    with st.spinner("正在載入三大法人最新買賣超數據..."):
+        inst_data = fetch_twse_institutional_summary(mkt_sel, token_now)
+
+    items = inst_data.get("items", {})
+    tot = inst_data.get("total")
+    dt_lbl = inst_data.get("date", "--")
+    mkt_tag = "上市 TWSE" if "上市" in mkt_sel else "全市場"
+
+    if not items:
+        st.warning("暫時無法取得三大法人最新資料，請稍後重試或於側邊欄填入 FinMind Token。")
+    else:
+        ordered_keys = ["外資及陸資", "投信", "自營商 (自行)", "自營商 (避險)"]
+        tiles = []
+        for k in ordered_keys:
+            d_k = items.get(k, {"buy": 0.0, "sell": 0.0, "net": 0.0})
+            net_v = d_k["net"]
+            cls = _tw_color_cls(net_v)
+            tiles.append(
+                f'<div class="stat-tile">'
+                f'<div class="st-lbl">{k}</div>'
+                f'<div class="st-val {cls}">{net_v:+,.2f} 億</div>'
+                f'<div class="st-sub">買 {d_k["buy"]:,.1f} 億<br>賣 {d_k["sell"]:,.1f} 億</div>'
+                f'</div>'
+            )
+
+        tot_html = ""
+        if tot:
+            t_cls = _tw_color_cls(tot["net"])
+            tot_html = (
+                f'<div class="stat-tile" style="margin-bottom:12px;">'
+                f'<div class="st-lbl">三大法人合計</div>'
+                f'<div class="st-val {t_cls}">{tot["net"]:+,.2f} 億</div>'
+                f'<div class="st-sub">買 {tot["buy"]:,.1f} 億 ｜ 賣 {tot["sell"]:,.1f} 億</div>'
+                f'</div>'
+            )
+
+        # 橫向比例長條圖（還原截圖底部樣式）
+        max_abs = max([abs(items.get(k, {}).get("net", 0.0)) for k in ordered_keys] + [1.0])
+        bars_html = []
+        for k in ordered_keys:
+            v = items.get(k, {}).get("net", 0.0)
+            pct_w = max(3.0, min(100.0, abs(v) / max_abs * 100.0))
+            col = _tw_color_hex(v)
+            cls = _tw_color_cls(v)
+            short_nm = k.replace(" (自行)", "(自行)").replace(" (避險)", "(避險)")
+            bars_html.append(
+                f'<div class="bar-row">'
+                f'<div class="bar-name">{short_nm}</div>'
+                f'<div class="bar-track"><div class="bar-fill" style="width:{pct_w:.1f}%; background:{col};"></div></div>'
+                f'<div class="bar-num {cls}">{v:+,.2f} 億</div>'
+                f'</div>'
+            )
+
+        _render_html(
+            f"""<div class="dash-panel">
+            <div class="panel-header">
+                <div class="panel-title">三大法人買賣超 <span class="mkt-pill">{mkt_tag}</span></div>
+                <span class="date-pill">{dt_lbl}</span>
+            </div>
+            <div class="stat-grid-2">{"".join(tiles)}</div>
+            {tot_html}
+            {"".join(bars_html)}
+            <div class="card-sub" style="margin-top:10px;">來源：{inst_data['source']}</div>
+            </div>"""
+        )
+
+        # 近 15 日外資與投信買賣超柱狀圖
+        hist_i = inst_data.get("history_df", pd.DataFrame())
+        if not hist_i.empty:
+            fig_i = go.Figure()
+            if "Foreign_Investor" in hist_i.columns:
+                fig_i.add_trace(
+                    go.Bar(
+                        x=hist_i.index.strftime("%m/%d"),
+                        y=hist_i["Foreign_Investor"],
+                        name="外資 (億)",
+                        marker_color=["#ff5c5c" if v >= 0 else "#2ecc71" for v in hist_i["Foreign_Investor"]],
+                    )
+                )
+            if "Investment_Trust" in hist_i.columns:
+                fig_i.add_trace(
+                    go.Scatter(
+                        x=hist_i.index.strftime("%m/%d"),
+                        y=hist_i["Investment_Trust"],
+                        name="投信 (億)",
+                        mode="lines+markers",
+                        line=dict(color="#38bdf8", width=2.2),
+                    )
+                )
+            fig_i.update_layout(
+                template="plotly_dark",
+                paper_bgcolor="#0a101d",
+                plot_bgcolor="#131d2e",
+                height=280,
+                title="近 15 日外資(柱) 與 投信(線) 買賣超 (億元)",
+                margin=dict(l=10, r=10, t=40, b=10),
+                legend=dict(orientation="h", y=1.08, x=0),
+            )
+            st.plotly_chart(fig_i, use_container_width=True, config={"displayModeBar": False})
+
+
+# =========================================================
+# 頁面 4：融資（信用交易 4 宮格 ＋ 融資增加/減少 Top 30）
+# =========================================================
+elif cur_page == "融資":
+    st.markdown("#### 💳 信用交易 & 融資增減排行")
+    with st.spinner("正在載入證交所信用交易與全市場融資增減明細..."):
+        m_data = fetch_twse_margin_data(token_now)
+
+    ov = m_data.get("overview", {})
+    dt_m = m_data.get("date", "--")
+    sdf = m_data.get("stocks_df", pd.DataFrame())
+
+    if not ov:
+        st.warning("暫時無法取得信用交易總覽，請稍後重試。")
+    else:
+        amt = ov.get("margin_amt_b")
+        amt_prev = ov.get("margin_amt_prev_b")
+        amt_diff = ov.get("margin_amt_diff_b")
+        amt_buy = ov.get("margin_amt_buy_b")
+        amt_sell = ov.get("margin_amt_sell_b")
+        m_lots = ov.get("margin_lots")
+        m_lots_d = ov.get("margin_lots_diff")
+        s_lots = ov.get("short_lots")
+        s_lots_d = ov.get("short_lots_diff")
+        repay_b = ov.get("margin_amt_repay_b")
+        repay_l = ov.get("margin_lots_repay")
+
+        diff_cls = _tw_color_cls(amt_diff)
+        ml_cls = _tw_color_cls(m_lots_d)
+        sl_cls = _tw_color_cls(s_lots_d)
+
+        amt_str = f"{amt:,.2f} 億" if amt is not None else "N/A"
+        prev_str = f"前日餘額 {amt_prev:,.2f} 億" if amt_prev is not None else ""
+        diff_str = f"{amt_diff:+,.2f} 億" if amt_diff is not None else "N/A"
+        bs_str = f"資買 {amt_buy:,.1f} 億<br>資賣 {amt_sell:,.1f} 億" if (amt_buy is not None and amt_sell is not None) else ""
+        ml_str = f"{m_lots:,.0f} 張" if m_lots is not None else "N/A"
+        mld_str = f"增減 <span class='{ml_cls}'>{m_lots_d:+,.0f} 張</span>" if m_lots_d is not None else ""
+        sl_str = f"{s_lots:,.0f} 張" if s_lots is not None else "N/A"
+        sld_str = f"增減 <span class='{sl_cls}'>{s_lots_d:+,.0f} 張</span>" if s_lots_d is not None else ""
+        repay_txt = f"融資現金償還：{repay_b:,.2f} 億元（{repay_l:,.0f} 張）" if (repay_b is not None and repay_l is not None) else f"來源：{m_data['source']}"
+
+        _render_html(
+            f"""<div class="dash-panel">
+            <div class="panel-header">
+                <div class="panel-title">信用交易 <span class="mkt-pill">上市 TWSE</span></div>
+                <span class="date-pill">{dt_m}</span>
+            </div>
+            <div class="stat-grid-2">
+                <div class="stat-tile">
+                    <div class="st-lbl">融資金額餘額</div>
+                    <div class="st-val">{amt_str}</div>
+                    <div class="st-sub">{prev_str}</div>
+                </div>
+                <div class="stat-tile">
+                    <div class="st-lbl">融資金額增減</div>
+                    <div class="st-val {diff_cls}">{diff_str}</div>
+                    <div class="st-sub">{bs_str}</div>
+                </div>
+                <div class="stat-tile">
+                    <div class="st-lbl">融資張數餘額</div>
+                    <div class="st-val">{ml_str}</div>
+                    <div class="st-sub">{mld_str}</div>
+                </div>
+                <div class="stat-tile">
+                    <div class="st-lbl">融券張數餘額</div>
+                    <div class="st-val">{sl_str}</div>
+                    <div class="st-sub">{sld_str}</div>
+                </div>
+            </div>
+            <div class="card-sub">{repay_txt}</div>
+            </div>"""
+        )
+
+    if not sdf.empty:
+        mc1, mc2 = st.columns([2, 1])
+        with mc1:
+            m_dir = st.radio("排行方向", ["🔴 融資增加 Top 30", "🟢 融資減少 Top 30"], horizontal=True, label_visibility="collapsed")
+        with mc2:
+            inc_etf = st.checkbox("含 ETF", value=True, key="margin_inc_etf")
+
+        view_df = sdf.copy()
+        if not inc_etf:
+            view_df = view_df[~view_df["is_etf"]]
+        asc = "減少" in m_dir
+        top30 = view_df.sort_values("融資增減(張)", ascending=asc).head(30).reset_index(drop=True)
+        top30.insert(0, "名次", range(1, len(top30) + 1))
+        st.dataframe(
+            top30[["名次", "代號", "名稱", "融資增減(張)", "今日餘額(張)", "使用率(%)"]],
+            use_container_width=True,
+            hide_index=True,
+        )
+    else:
+        st.info("目前證交所 MI_MARGN 個股明細未回傳（可能為假日維護或連線限流），稍後點選『更新即時資料』即可重試。")
+
+
+# =========================================================
+# 頁面 5：期貨（三大法人台指期 & 期權 ＋ 散戶小台多空比 2×3 卡片）
+# =========================================================
+elif cur_page == "期貨":
+    st.markdown("#### 📈 14:20 台指期貨 (TAIFEX)")
+    st.caption("全日盤成交淨口數 14:20 後、未平倉 14:50 後更新")
+
+    with st.spinner("正在載入三大法人台指期未平倉、P/C Ratio 與散戶小台多空比..."):
+        fut = fetch_taifex_futures_summary(token_now)
+
+    f_d = fut.get("foreign")
+    t_d = fut.get("trust")
+    d_d = fut.get("dealer")
+    pc = fut.get("pc_ratio")
+    rm = fut.get("retail_mtx")
+
+    def _fut_tile(title: str, val_txt: str, val_num: Optional[float], sub_html: str, focus: bool = False) -> str:
+        cls = _tw_color_cls(val_num)
+        ext = " stat-tile-focus" if focus else ""
+        return (
+            f'<div class="stat-tile{ext}">'
+            f'<div class="st-lbl">{title}</div>'
+            f'<div class="st-val {cls}">{val_txt}</div>'
+            f'<div class="st-sub">{sub_html}</div>'
+            f'</div>'
+        )
+
+    tile_1 = _fut_tile(
+        "外資未平倉",
+        f"{f_d['oi_net']:+,} 口" if f_d else "N/A",
+        f_d["oi_net"] if f_d else None,
+        f"多 {f_d['oi_long']:,}<br>空 {f_d['oi_short']:,} 口" if f_d else "需 FinMind 期貨資料",
+    )
+    tile_2 = _fut_tile(
+        "外資當日",
+        f"{f_d['day_net']:+,} 口" if f_d else "N/A",
+        f_d["day_net"] if f_d else None,
+        f"多 {f_d['day_long']:,}<br>空 {f_d['day_short']:,} 口" if f_d else "需 FinMind 期貨資料",
+        focus=True,
+    )
+    tile_3 = _fut_tile(
+        "投信未平倉",
+        f"{t_d['oi_net']:+,} 口" if t_d else "N/A",
+        t_d["oi_net"] if t_d else None,
+        f"當日交易 <span class='{_tw_color_cls(t_d['day_net'])}'>{t_d['day_net']:+,} 口</span>" if t_d else "需 FinMind 期貨資料",
+    )
+    tile_4 = _fut_tile(
+        "自營未平倉",
+        f"{d_d['oi_net']:+,} 口" if d_d else "N/A",
+        d_d["oi_net"] if d_d else None,
+        f"當日交易 <span class='{_tw_color_cls(d_d['day_net'])}'>{d_d['day_net']:+,} 口</span>" if d_d else "需 FinMind 期貨資料",
+    )
+
+    if pc and pc.get("oi_pc_pct") is not None:
+        pc_v = pc["oi_pc_pct"]
+        pc_dir = 1.0 if pc_v >= 100.0 else -1.0
+        pc_bias = "≥100% 偏多" if pc_v >= 100.0 else "<100% 偏空"
+        vol_txt = f"量比 {pc['vol_pc_pct']:.1f}%" if pc.get("vol_pc_pct") is not None else ""
+        tile_5 = _fut_tile("選擇權 P/C Ratio", f"{pc_v:.2f}%", pc_dir, f"{pc_bias}<br>{vol_txt}")
+    else:
+        tile_5 = _fut_tile("選擇權 P/C Ratio", "N/A", None, "期交所 OpenAPI 暫無回傳")
+
+    if rm:
+        tile_6 = _fut_tile(
+            "散戶小台多空比",
+            f"{rm['ratio_pct']:+.2f}%",
+            rm["ratio_pct"],
+            f"淨部位 {rm['retail_net']:+,} 口<br>總 OI {rm['total_oi']:,}",
+        )
+    else:
+        tile_6 = _fut_tile("散戶小台多空比", "N/A", None, "需 FinMind MTX 資料")
+
+    _render_html(
+        f"""<div class="dash-panel">
+        <div class="panel-header">
+            <div class="panel-title">三大法人台指期 & 期權</div>
+            <span class="date-pill">{fut['date']}</span>
+        </div>
+        <div class="stat-grid-2">{tile_1}{tile_2}{tile_3}{tile_4}{tile_5}{tile_6}</div>
+        <div class="card-sub">※ 期交所每日盤後合併前日夜盤＋當日日盤公布三大法人期貨口數；散戶小台多空比通常視為反向指標。</div>
+        </div>"""
+    )
+
+    tx_h = fut.get("tx_history", pd.DataFrame())
+    if not tx_h.empty:
+        fig_f = go.Figure(
+            go.Bar(
+                x=tx_h.index.strftime("%m/%d"),
+                y=tx_h["open_interest_net"],
+                marker_color=["#ff5c5c" if v >= 0 else "#2ecc71" for v in tx_h["open_interest_net"]],
+                name="外資台指期未平倉淨口數",
+            )
+        )
+        fig_f.update_layout(
+            template="plotly_dark",
+            paper_bgcolor="#0a101d",
+            plot_bgcolor="#131d2e",
+            height=260,
+            title="近 15 日外資台指期未平倉淨口數變化",
+            margin=dict(l=10, r=10, t=40, b=10),
+        )
+        st.plotly_chart(fig_f, use_container_width=True, config={"displayModeBar": False})
+
+
+# =========================================================
+# 頁面 6：熱力圖（類股漲跌熱力圖：台股類股 / 電子族群 / 美股板塊）
+# =========================================================
+elif cur_page == "熱力圖":
+    st.markdown("#### 🔥 類股漲跌熱力圖")
+    hm_mode = st.radio(
+        "熱力圖切換",
+        options=["🏛️ 台股類股", "⚡ 電子族群", "🇺🇸 美股板塊"],
+        horizontal=True,
+        label_visibility="collapsed",
+    )
+
+    tiles_data: List[Dict] = []
+    if hm_mode == "🇺🇸 美股板塊":
+        with st.spinner("正在載入美股 12 大板塊 ETF 漲跌幅..."):
+            tiles_data = fetch_us_sector_heatmap()
+    else:
+        with st.spinner("正在計算全台股類股與族群最新漲跌熱力圖..."):
+            day_df = fetch_tw_stock_day_changes()
+            if not day_df.empty:
+                if hm_mode == "⚡ 電子族群":
+                    for grp_name, codes in TECH_THEME_GROUPS.items():
+                        sub = day_df[day_df["stock_id"].isin(codes)]
+                        if not sub.empty:
+                            avg_p = float(sub["pct"].mean())
+                            tiles_data.append(
+                                {
+                                    "name": grp_name,
+                                    "pct": round(avg_p, 2),
+                                    "sub": f"{len(sub)} 檔",
+                                    "members": sub.sort_values("pct", ascending=False),
+                                }
+                            )
+                else:
+                    ind_map = fetch_tw_industry_map(token_now)
+                    if ind_map:
+                        day_df["cat"] = day_df["stock_id"].map(ind_map)
+                        valid_cat = day_df.dropna(subset=["cat"])
+                        for cat_nm, grp in valid_cat.groupby("cat"):
+                            if len(grp) < 4:
+                                continue
+                            # 依成交金額加權近似類股指數表現
+                            w = grp["trade_value"].clip(lower=1.0)
+                            w_pct = float(np.average(grp["pct"], weights=w))
+                            tiles_data.append(
+                                {
+                                    "name": cat_nm,
+                                    "pct": round(w_pct, 2),
+                                    "sub": f"{len(grp)} 檔",
+                                    "members": grp.sort_values("pct", ascending=False),
+                                }
+                            )
+                    else:
+                        # 若 FinMind 分類表暫無回應，改用熱門族群呈現
+                        for grp_name, codes in TECH_THEME_GROUPS.items():
+                            sub = day_df[day_df["stock_id"].isin(codes)]
+                            if not sub.empty:
+                                tiles_data.append(
+                                    {
+                                        "name": grp_name,
+                                        "pct": round(float(sub["pct"].mean()), 2),
+                                        "sub": f"{len(sub)} 檔",
+                                        "members": sub.sort_values("pct", ascending=False),
+                                    }
+                                )
+        tiles_data.sort(key=lambda x: x["pct"], reverse=True)
+
+    if not tiles_data:
+        st.warning("目前無法取得即時漲跌資料，請稍後點選『更新即時資料』。")
+    else:
+        html_tiles = []
+        for t in tiles_data[:18]:
+            bg = _heat_tile_bg(t["pct"])
+            html_tiles.append(
+                f'<div class="heat-tile" style="background:{bg};">'
+                f'<div class="heat-name">{t["name"]}</div>'
+                f'<div class="heat-pct">{t["pct"]:+.2f}%</div>'
+                f'<div class="heat-sub">{t["sub"]}</div>'
+                f'</div>'
+            )
+        _render_html(
+            f"""<div class="dash-panel">
+            <div class="panel-header">
+                <div class="panel-title">選擇下方類股可展開成分股明細</div>
+                <span style="font-size:0.75rem; color:#9fb0c7;">跌 🟩⬛🟥 漲</span>
+            </div>
+            <div class="heat-grid">{"".join(html_tiles)}</div>
+            </div>"""
+        )
+
+        # 展開特定類股成分股
+        if hm_mode != "🇺🇸 美股板塊":
+            sel_sec = st.selectbox("展開類股／族群成分股明細", options=[t["name"] for t in tiles_data[:18]])
+            match_t = next((t for t in tiles_data if t["name"] == sel_sec), None)
+            if match_t and isinstance(match_t["members"], pd.DataFrame) and not match_t["members"].empty:
+                m_df = match_t["members"][["stock_id", "stock_name", "close", "pct"]].head(20).copy()
+                m_df.columns = ["代號", "名稱", "收盤價", "漲跌幅(%)"]
+                st.dataframe(m_df, use_container_width=True, hide_index=True)
+
+
+# =========================================================
+# 頁面 7：選股（籌碼篩選：外資連買 / 投信連買 / 投信首買 / 外資翻多 / 連賣）
+# =========================================================
+elif cur_page == "選股":
+    st.markdown("#### 🎯 籌碼篩選（全市場盤後連買連賣雷達）")
+    s_c1, s_c2 = st.columns([2.5, 1.3])
+    with s_c1:
+        sig_choice = st.radio(
+            "選擇籌碼訊號",
+            options=["🔴 外資連買", "🔴 投信連買", "🔴 投信首買", "🔴 外資翻多", "🟢 外資連賣", "🟢 投信連賣"],
+            horizontal=True,
+            label_visibility="collapsed",
+        )
+    with s_c2:
+        excl_etf = st.checkbox("不含 ETF / 特別股", value=True, key="chip_excl_etf")
+
+    with st.spinner("正在掃描近 10 個交易日全市場三大法人買賣超紀錄..."):
+        streak_df, t86_date = fetch_twse_t86_streaks(lookback_days=10)
+
+    if streak_df.empty:
+        st.warning(f"暫時無法取得證交所 T86 連買資料（{t86_date}），可改用『💎 價值Top10』或『🔍 個股』進行深度分析。")
+    else:
+        st.caption(f"※ 以最新法人盤後資料為準（{t86_date}）")
+        sub = streak_df[~streak_df["is_etf_or_pref"]].copy() if excl_etf else streak_df.copy()
+
+        if "外資連買" in sig_choice:
+            sub = sub[sub["f_buy_days"] >= 3].sort_values(["f_buy_days", "f_buy_cum"], ascending=False)
+            disp = sub[["代號", "名稱", "f_buy_days", "f_buy_cum", "f_today", "close", "pct"]].head(30)
+            disp.columns = ["代號", "股票", "連續(日)", "累計(張)", "今日(張)", "收盤價", "漲跌(%)"]
+        elif "投信連買" in sig_choice:
+            sub = sub[sub["t_buy_days"] >= 3].sort_values(["t_buy_days", "t_buy_cum"], ascending=False)
+            disp = sub[["代號", "名稱", "t_buy_days", "t_buy_cum", "t_today", "close", "pct"]].head(30)
+            disp.columns = ["代號", "股票", "連續(日)", "累計(張)", "今日(張)", "收盤價", "漲跌(%)"]
+        elif "投信首買" in sig_choice:
+            sub = sub[sub["t_first_buy"]].sort_values("t_today", ascending=False)
+            disp = sub[["代號", "名稱", "t_today", "f_today", "close", "pct"]].head(30)
+            disp.columns = ["代號", "股票", "投信今日(張)", "外資今日(張)", "收盤價", "漲跌(%)"]
+        elif "外資翻多" in sig_choice:
+            sub = sub[sub["f_turn_bull"]].sort_values("f_today", ascending=False)
+            disp = sub[["代號", "名稱", "f_today", "t_today", "close", "pct"]].head(30)
+            disp.columns = ["代號", "股票", "外資今日(張)", "投信今日(張)", "收盤價", "漲跌(%)"]
+        elif "外資連賣" in sig_choice:
+            sub = sub[sub["f_sell_days"] >= 3].sort_values(["f_sell_days", "f_sell_cum"], ascending=[False, True])
+            disp = sub[["代號", "名稱", "f_sell_days", "f_sell_cum", "f_today", "close", "pct"]].head(30)
+            disp.columns = ["代號", "股票", "連賣(日)", "累計(張)", "今日(張)", "收盤價", "漲跌(%)"]
+        else:
+            sub = sub[sub["t_sell_days"] >= 3].sort_values(["t_sell_days", "t_sell_cum"], ascending=[False, True])
+            disp = sub[["代號", "名稱", "t_sell_days", "t_sell_cum", "t_today", "close", "pct"]].head(30)
+            disp.columns = ["代號", "股票", "連賣(日)", "累計(張)", "今日(張)", "收盤價", "漲跌(%)"]
+
+        st.markdown(f"**共篩出 {len(sub)} 檔（顯示前 {len(disp)} 檔）**")
+        st.dataframe(disp, use_container_width=True, hide_index=True)
+
+        if not disp.empty:
+            q_col1, q_col2 = st.columns([3, 1.2])
+            with q_col1:
+                pick_to_diag = st.selectbox(
+                    "一鍵跳轉至『個股體質診斷』深度檢視",
+                    options=[f"{r['代號']} {r['股票']}" for _, r in disp.iterrows()],
+                    label_visibility="collapsed",
+                )
+            with q_col2:
+                if st.button("🔍 深度診斷此股", type="primary", use_container_width=True):
+                    _jump_to_stock(pick_to_diag.split()[0])
+                    st.rerun()
+
+
+# =========================================================
+# 頁面 8：價值Top10（v14.0 前 10 日整體數據 × 籌碼 × 未來因子 績優價值佈局 Top 10）
+# =========================================================
+elif cur_page == "價值Top10":
+    today_str = datetime.date.today().strftime("%Y-%m-%d")
+    st.markdown(f"#### 💎 績優價值佈局股 Top 10｜前 10 日數據 × 籌碼 × 未來因子（{today_str}）")
+    st.caption(
+        "捨棄單日雜訊，結合【靜態體質 30% ＋ 近 10 日籌碼 25% ＋ 未來前瞻 25% ＋ 近 10 日趨勢風控 20%】評選最具護城河與續航力的前 10 檔。"
+    )
+
+    with st.expander("⚙️ 進階 10 日評估門檻與排序微調（預設已最佳化）", expanded=False):
         v_col1, v_col2, v_col3 = st.columns(3)
         with v_col1:
-            val_scope = st.selectbox(
-                "掃描市場範圍",
-                options=["全市場（上市＋上櫃）", "僅上市中大型股"],
-                index=0,
-            )
+            val_scope = st.selectbox("掃描市場範圍", options=["全市場（上市＋上櫃）", "僅上市中大型股"], index=0)
             val_sort_by = st.selectbox(
                 "Top 10 排序主軸",
-                options=[
-                    "10日多維綜合分（體質＋10日籌碼＋未來因子）",
-                    "靜態體質分數優先（需符合10日達標）",
-                ],
+                options=["10日多維綜合分（體質＋10日籌碼＋未來因子）", "靜態體質分數優先（需符合10日達標）"],
                 index=0,
             )
-            val_scan_limit = st.select_slider(
-                "第二關深度評估池檔數",
-                options=[25, 35, 45],
-                value=35,
-                help="檔數越多覆蓋越廣，35 檔約需 25～40 秒。",
-            )
+            val_scan_limit = st.select_slider("第二關深度評估池檔數", options=[25, 35, 45], value=35)
         with v_col2:
             val_min_q = st.slider("達標最低靜態體質分數", min_value=60, max_value=80, value=68, step=2)
             val_min_fwd = st.slider("達標最低未來前瞻分數", min_value=45, max_value=70, value=54, step=2)
@@ -3774,7 +5289,7 @@ with tab_val10:
         p_bar.empty()
         st_box.empty()
 
-        st.session_state["daily_value_top10_v14"] = {
+        st.session_state["daily_value_top10_v15"] = {
             "run_date": today_str,
             "run_time": datetime.datetime.now().strftime("%H:%M:%S"),
             "snap_msg": mkt_snap_msg,
@@ -3785,56 +5300,16 @@ with tab_val10:
             "all_picks": all_val_picks,
         }
 
-    if "daily_value_top10_v14" in st.session_state:
-        dv = st.session_state["daily_value_top10_v14"]
+    if "daily_value_top10_v15" in st.session_state:
+        dv = st.session_state["daily_value_top10_v15"]
         top10: List[ValueTopPick] = dv["top10"]
-
         st.caption(
-            f"評估時間：{dv['run_date']} {dv['run_time']} ｜ 排序：{dv['sort_by']} ｜ "
-            f"{dv['snap_msg']} ｜ 完成 10 日深度評估 {dv['scanned_cnt']} 檔（嚴格達標 {dv['strict_cnt']} 檔）"
+            f"評估時間：{dv['run_date']} {dv['run_time']} ｜ 排序：{dv['sort_by']} ｜ 完成 {dv['scanned_cnt']} 檔（嚴格達標 {dv['strict_cnt']} 檔）"
         )
-
-        if not top10:
-            st.warning("本次掃描未取得有效結果，請確認網路連線後重試。")
-        else:
-            avg_v10 = np.mean([p.value_10d_score for p in top10])
-            avg_q = np.mean([p.quality_score for p in top10])
-            avg_c10 = np.mean([p.chip_10d_score for p in top10])
-            avg_fwd = np.mean([p.outlook_score for p in top10])
-
-            _render_html(
-                f"""<div class="hero-card">
-                <div class="card-title">📊 近 10 日多維評估 Top 10 總覽摘要</div>
-                <div class="metric-grid" style="margin-top:10px;">
-                    <div class="metric-box">
-                        <div class="m-label">10日多維均分</div>
-                        <div class="m-val" style="color:#3fb950;">{avg_v10:.1f}</div>
-                        <div class="m-note">嚴格達標 {dv['strict_cnt']} 檔</div>
-                    </div>
-                    <div class="metric-box">
-                        <div class="m-label">平均靜態體質</div>
-                        <div class="m-val" style="color:#58a6ff;">{avg_q:.1f}</div>
-                        <div class="m-note">護城河基礎</div>
-                    </div>
-                    <div class="metric-box">
-                        <div class="m-label">平均 10日籌碼</div>
-                        <div class="m-val" style="color:#d2a8ff;">{avg_c10:.1f}</div>
-                        <div class="m-note">土洋＋投信＋融資</div>
-                    </div>
-                    <div class="metric-box">
-                        <div class="m-label">平均未來前瞻</div>
-                        <div class="m-val" style="color:#e3b341;">{avg_fwd:.1f}</div>
-                        <div class="m-note">獲利＋營收＋總經</div>
-                    </div>
-                </div>
-                </div>"""
-            )
-
+        if top10:
             summary_rows = []
             for rank_idx, p in enumerate(top10, start=1):
-                a = p.analysis
-                q = a.static_quality
-                td = a.ten_day_metrics
+                a, q, td = p.analysis, p.analysis.static_quality, p.analysis.ten_day_metrics
                 tgt_pct = (a.target_p / a.close - 1.0) * 100.0
                 summary_rows.append(
                     {
@@ -3842,75 +5317,206 @@ with tab_val10:
                         "標的": p.display_name,
                         "狀態": p.tier_badge,
                         "10日多維分": p.value_10d_score,
-                        "靜態體質(30%)": p.quality_score,
+                        "體質(30%)": p.quality_score,
                         "10日籌碼(25%)": p.chip_10d_score,
-                        "未來前瞻(25%)": p.outlook_score,
+                        "前瞻(25%)": p.outlook_score,
                         "10日趨勢(20%)": p.trend_10d_score,
-                        "10日站穩均價": f"{td.above_vwap_days_10d}/10日",
-                        "10日法人佔量": _fmt_num(td.smart_10d_vol_ratio, "%", signed=True),
-                        "10日融資": _fmt_num(td.margin_10d_chg_pct, "%", signed=True),
                         "ROE(%)": q.roe_pct,
                         "PE(x)": q.pe,
                         "殖利率(%)": q.div_yield_pct,
                         "收盤價": a.close,
-                        "觀察布局區": f"{a.entry_zone_low:.1f}~{a.entry_zone_high:.1f}",
-                        "波段目標": f"{a.target_p:.1f} ({tgt_pct:+.1f}%)",
-                        "防守價": a.stop_p,
+                        "觀察買點": f"{a.entry_zone_low:.1f}~{a.entry_zone_high:.1f}",
+                        "目標價": f"{a.target_p:.1f} ({tgt_pct:+.1f}%)",
                     }
                 )
             top10_df = pd.DataFrame(summary_rows)
             st.dataframe(top10_df, use_container_width=True, hide_index=True)
 
-            csv_bytes = top10_df.to_csv(index=False).encode("utf-8-sig")
             st.download_button(
                 label="📥 下載 10日多維績優價值 Top 10 報表 (.csv)",
-                data=csv_bytes,
+                data=top10_df.to_csv(index=False).encode("utf-8-sig"),
                 file_name=f"tw_value_10d_top10_{dv['run_date']}.csv",
                 mime="text/csv",
                 use_container_width=True,
             )
 
-            st.markdown("#### 🏅 Top 10 績優價值佈局股逐檔解析")
             for rank_idx, p in enumerate(top10, start=1):
                 render_value_top10_card(rank_idx, p)
 
-            with st.expander(f"📋 查看本次 10 日深度評估全部 {len(dv['all_picks'])} 檔完整排行"):
-                all_rows = []
-                for p in dv["all_picks"]:
-                    a = p.analysis
-                    q = a.static_quality
-                    td = a.ten_day_metrics
-                    all_rows.append(
-                        {
-                            "標的": p.display_name,
-                            "狀態": p.tier_badge,
-                            "10日多維分": p.value_10d_score,
-                            "靜態體質": p.quality_score,
-                            "10日籌碼": p.chip_10d_score,
-                            "未來前瞻": p.outlook_score,
-                            "10日趨勢": p.trend_10d_score,
-                            "10日均風險": td.avg_sri_risk_10d,
-                            "ROE(%)": q.roe_pct,
-                            "PE(x)": q.pe,
-                            "殖利率(%)": q.div_yield_pct,
-                            "收盤價": a.close,
-                        }
-                    )
-                st.dataframe(pd.DataFrame(all_rows), use_container_width=True, hide_index=True)
 
+# =========================================================
+# 頁面 9：主動ETF（2×3 主動式 ETF 看板 ＋ 0056 / 主動ETF 未來 3～6 個月潛力換股預測）
+# =========================================================
+elif cur_page == "主動ETF":
+    st.markdown("#### 🤖 主動式 ETF 追蹤 & 潛力換股預測")
 
-# ---------------------------------------------------------
-# 分頁 2：多股批量選股排行
-# ---------------------------------------------------------
-with tab2:
-    batch_input = st.text_area(
-        "輸入候選股票代號（支援逗號、空白或換行分隔，自動依綜合選股總分排序）",
-        value="2330, 2454, 2382, 6274, 2383, 3017, 2881",
-        height=72,
+    if "selected_active_etf" not in st.session_state:
+        st.session_state["selected_active_etf"] = "00981A"
+
+    # 2x3 主動式 ETF 卡片網格（還原截圖版面）
+    etf_cards_html = []
+    for item in ACTIVE_ETF_SHOWCASE:
+        is_act = (st.session_state["selected_active_etf"] == item["code"])
+        cls_extra = " etf-mini-card-active" if is_act else ""
+        etf_cards_html.append(
+            f'<div class="etf-mini-card{cls_extra}">'
+            f'<div class="etf-code">{item["code"]} {item["name"]}</div>'
+            f'<div class="etf-meta">{item["style"]}</div>'
+            f'</div>'
+        )
+    _render_html(f'<div class="etf-mini-grid">{"".join(etf_cards_html)}</div>')
+
+    # 快速切換欲檢視的主動 ETF 或 0056
+    etf_options = [f"{x['code']} {x['name']}" for x in ACTIVE_ETF_SHOWCASE] + ["0056 元大高股息（被動規則模擬）"]
+    sel_etf_lbl = st.selectbox("切換檢視與模擬之目標 ETF", options=etf_options)
+    sel_code = sel_etf_lbl.split()[0]
+    st.session_state["selected_active_etf"] = sel_code
+
+    # 即時市價卡片
+    etf_px_df = _fetch_yf(f"{sel_code}.TW", (datetime.date.today() - datetime.timedelta(days=20)).strftime("%Y-%m-%d"), (datetime.date.today() + datetime.timedelta(days=1)).strftime("%Y-%m-%d"))
+    if not etf_px_df.empty and "Close" in etf_px_df.columns:
+        c_s = pd.to_numeric(etf_px_df["Close"], errors="coerce").dropna()
+        if len(c_s) >= 2:
+            p_now, p_prev = float(c_s.iloc[-1]), float(c_s.iloc[-2])
+            d_p = p_now - p_prev
+            d_pct = (d_p / p_prev * 100.0) if p_prev > 0 else 0.0
+            vol_lots = int(round(float(etf_px_df["Volume"].iloc[-1]) / 1000.0)) if "Volume" in etf_px_df else 0
+            p_cls = _tw_color_cls(d_p)
+            _render_html(
+                f"""<div class="dash-panel">
+                <div class="panel-header">
+                    <div class="panel-title">💰 {sel_etf_lbl} 最新市價快照</div>
+                    <span class="date-pill">{c_s.index[-1].strftime('%Y/%m/%d')}</span>
+                </div>
+                <div class="stat-grid-2">
+                    <div class="stat-tile">
+                        <div class="st-lbl">收盤市價</div>
+                        <div class="st-val {p_cls}">{p_now:.2f}</div>
+                        <div class="st-sub {p_cls}">{d_p:+.2f} ({d_pct:+.2f}%)</div>
+                    </div>
+                    <div class="stat-tile">
+                        <div class="st-lbl">前日收盤 / 成交量</div>
+                        <div class="st-val" style="font-size:1.25rem;">{p_prev:.2f}</div>
+                        <div class="st-sub">成交 {vol_lots:,} 張</div>
+                    </div>
+                </div>
+                </div>"""
+            )
+
+    # 銜接 v14.0 的 ETF 未來 3～6 個月潛力換股預測引擎
+    matched_showcase = next((x for x in ACTIVE_ETF_SHOWCASE if x["code"] == sel_code), None)
+    if sel_code == "0056":
+        preset = ETF_PRESETS["0056 元大高股息（被動規則模擬）"]
+        default_hold = preset["default_holdings"]
+    else:
+        preset = ETF_PRESETS[matched_showcase["preset_key"]]
+        default_hold = matched_showcase["default_holdings"]
+
+    st.info(f"**預測邏輯**：{preset['desc']}")
+    ep1, ep2 = st.columns(2)
+    with ep1:
+        top_k = st.slider("輸出未來 3～6 個月潛力入選檔數", min_value=1, max_value=5, value=5, step=1)
+    with ep2:
+        scan_depth = st.select_slider("第二關深度精算規模", options=[12, 18, 25], value=18)
+
+    holdings_text = st.text_area(
+        f"{sel_code} 現有核心持股（自動排除並作為 DNA 學習範本，可隨時從官網複製最新持股貼上）",
+        value=default_hold,
+        height=80,
+        key=f"v15_hold_{sel_code}",
     )
-    if st.button("開始選股評比排行", type="primary", use_container_width=True):
-        raw_tokens = re.split(r"[,，\s\n]+", batch_input.strip())
-        tickers = list(dict.fromkeys([t.strip().upper() for t in raw_tokens if t.strip()]))
+    extra_pool_text = st.text_input(
+        "額外指定強制評分的口袋名單（選填，逗號分隔）",
+        value="",
+        placeholder="例如：2383, 6274, 3324",
+    )
+
+    if st.button(f"🚀 啟動 {sel_code} 未來 3～6 個月潛力換股預測", type="primary", use_container_width=True):
+        holding_ids = etf_predictor.parse_ticker_set(holdings_text)
+        extra_ids = [x for x in etf_predictor.parse_ticker_set(extra_pool_text) if x not in set(holding_ids)]
+
+        status_box = st.empty()
+        prog_bar = st.progress(0)
+        status_box.caption("📡 [第一階段] 正在向證交所／櫃買中心批次擷取全台股估值與流動性快照...")
+        market_df, snap_msg = fetch_tw_market_snapshot()
+        prog_bar.progress(0.15)
+
+        dna_profile: Optional[ETFDnaProfile] = None
+        if preset["mode"] == "active_dna":
+            dna_profile = etf_predictor.extract_active_dna(
+                holding_ids=holding_ids,
+                style_bias=preset.get("style_bias", "growth_tech"),
+                status_callback=lambda m: status_box.caption(m),
+            )
+        prog_bar.progress(0.38)
+
+        shortlist = etf_predictor.pre_filter_candidates(
+            market_df=market_df,
+            exclude_ids=holding_ids,
+            mode=preset["mode"],
+            dna=dna_profile,
+            scan_limit=scan_depth,
+        )
+        final_pool = list(dict.fromkeys(extra_ids + shortlist))[: max(scan_depth, len(extra_ids) + 8)]
+
+        candidates: List[ETFPredictionCandidate] = []
+        total_eval = max(len(final_pool), 1)
+        for idx, tid in enumerate(final_pool):
+            status_box.caption(f"🔬 [第二階段深度精算] ({idx + 1}/{len(final_pool)}) 評估候選股 {tid} 前瞻動能與投信買盤...")
+            try:
+                res_item = engine.run_analysis(tid, lookback_days=25, fast_batch=True)
+                candidates.append(etf_predictor.score_candidate(res_item, mode=preset["mode"], dna=dna_profile))
+            except Exception:
+                pass
+            prog_bar.progress(0.38 + 0.62 * ((idx + 1) / total_eval))
+
+        prog_bar.empty()
+        status_box.empty()
+        candidates.sort(key=lambda x: (x.match_score, x.analysis.total_score), reverse=True)
+        st.session_state["etf_pred_result_v15"] = {
+            "etf_name": sel_etf_lbl,
+            "snap_msg": snap_msg,
+            "excluded_cnt": len(holding_ids),
+            "evaluated_cnt": len(candidates),
+            "dna": dna_profile,
+            "top_picks": candidates[:top_k],
+            "all_candidates": candidates,
+        }
+
+    if "etf_pred_result_v15" in st.session_state:
+        pred = st.session_state["etf_pred_result_v15"]
+        st.caption(
+            f"資料來源：{pred['snap_msg']} ｜ 排除現有持股 {pred['excluded_cnt']} 檔 ｜ 完成深度精算 {pred['evaluated_cnt']} 檔"
+        )
+        if pred["dna"] is not None:
+            render_etf_dna_card(pred["etf_name"], pred["dna"])
+        for rank_i, cand in enumerate(pred["top_picks"], start=1):
+            render_etf_prediction_card(rank_i, cand)
+
+
+# =========================================================
+# 頁面 10：批量（自選股追蹤 ＋ 多股批量選股排行）
+# =========================================================
+elif cur_page == "批量":
+    st.markdown("#### ⭐ 自選股管理 & 多股批量選股排行")
+    default_batch_str = ", ".join(st.session_state["watchlist"])
+    batch_input = st.text_area(
+        "輸入或編輯自選候選股（支援逗號、空白或換行分隔，自動依四維綜合選股總分排序）",
+        value=default_batch_str,
+        height=76,
+    )
+    b1, b2 = st.columns([2.2, 1.2])
+    with b1:
+        run_batch = st.button("🚀 開始多股四維評比排行", type="primary", use_container_width=True)
+    with b2:
+        if st.button("💾 儲存為自選清單", use_container_width=True):
+            parsed_wl = etf_predictor.parse_ticker_set(batch_input)
+            if parsed_wl:
+                st.session_state["watchlist"] = parsed_wl
+                st.success(f"已更新自選清單（共 {len(parsed_wl)} 檔）")
+
+    if run_batch:
+        tickers = etf_predictor.parse_ticker_set(batch_input)
         if not tickers:
             st.warning("請先輸入至少一檔台股代號。")
         else:
@@ -3934,19 +5540,18 @@ with tab2:
                         tags.append(f"🏦投信連買{r.dynamic_momentum.trust_consec_buy}日")
                     if r.dynamic_momentum.rs_new_high_60d:
                         tags.append("📈RS創高")
-                    if r.dynamic_momentum.downside_has_badge:
-                        tags.append("🛡️抗跌")
 
                     rows.append(
                         {
                             "_sort_score": r.total_score,
                             "標的": r.display_name,
                             "綜合總分": f"{g_i} {r.total_score} ({g_lbl.split()[0]})",
-                            "定位": r.action_tag,
-                            "靜態體質(25%)": r.static_quality.quality_score,
-                            "動態動能(30%)": r.dynamic_momentum.dynamic_score,
-                            "未來前瞻(25%)": r.forward_outlook.outlook_score,
-                            "風控安全(20%)": f"{r_i} {r.risk_control.risk_safety_score}",
+                            "簡短劇本": r.brief_advice.archetype_title.split("｜")[0],
+                            "體質(25%)": r.static_quality.quality_score,
+                            "動能(30%)": r.dynamic_momentum.dynamic_score,
+                            "前瞻(25%)": r.forward_outlook.outlook_score,
+                            "風控(20%)": f"{r_i} {r.risk_control.risk_safety_score}",
+                            "10日籌碼": r.ten_day_metrics.chip_10d_score,
                             "亮點訊號": " ".join(tags) if tags else "-",
                             "收盤價": r.close,
                             "觀察布局區": f"{r.entry_zone_low:.1f}~{r.entry_zone_high:.1f}",
@@ -3960,11 +5565,12 @@ with tab2:
                             "_sort_score": -1,
                             "標的": tid,
                             "綜合總分": f"失敗({str(e)[:12]})",
-                            "定位": "-",
-                            "靜態體質(25%)": None,
-                            "動態動能(30%)": None,
-                            "未來前瞻(25%)": None,
-                            "風控安全(20%)": "-",
+                            "簡短劇本": "-",
+                            "體質(25%)": None,
+                            "動能(30%)": None,
+                            "前瞻(25%)": None,
+                            "風控(20%)": "-",
+                            "10日籌碼": None,
                             "亮點訊號": "-",
                             "收盤價": None,
                             "觀察布局區": "-",
@@ -3976,148 +5582,7 @@ with tab2:
             prog.empty()
             status_txt.empty()
             res_df = pd.DataFrame(rows).sort_values("_sort_score", ascending=False).drop(columns=["_sort_score"])
-            st.session_state["batch_results_v12"] = res_df
+            st.session_state["batch_results_v15"] = res_df
 
-    if "batch_results_v12" in st.session_state and not st.session_state["batch_results_v12"].empty:
-        st.dataframe(st.session_state["batch_results_v12"], use_container_width=True, hide_index=True)
-
-# ---------------------------------------------------------
-# 分頁 3：ETF 潛力換股預測（0056 規則模擬 / 00981A、00403A 主動式 DNA 模仿）
-# ---------------------------------------------------------
-with tab3:
-    st.markdown("### 🎯 模擬 ETF 選股邏輯：預測未來 3～6 個月潛力入選股")
-    selected_preset_name = st.selectbox(
-        "選擇欲模擬模仿的目標 ETF 模型",
-        options=list(ETF_PRESETS.keys()),
-    )
-    preset = ETF_PRESETS[selected_preset_name]
-    st.info(f"**模型邏輯**：{preset['desc']}\n\n**預測視窗**：{preset['horizon']}")
-
-    col_p1, col_p2 = st.columns(2)
-    with col_p1:
-        top_k = st.slider("輸出潛力預測檔數", min_value=1, max_value=5, value=5, step=1)
-    with col_p2:
-        scan_depth = st.select_slider(
-            "第二關深度精算規模（越大越廣，耗時略增）",
-            options=[12, 18, 25],
-            value=18,
-            help="第一關先從全台股快篩，再取前 N 檔進行完整前瞻、籌碼與投信買盤深度精算。",
-        )
-
-    holdings_label = (
-        "目標 ETF 目前現有成分股（將自動排除，避免重複推薦已持有標的）"
-        if preset["mode"] == "passive_0056"
-        else "目標 ETF 目前前 10～15 大持股（將作為『DNA 學習範本』並同步排除）"
-    )
-    holdings_text = st.text_area(
-        holdings_label,
-        value=preset["default_holdings"],
-        height=88,
-        key=f"holdings_{selected_preset_name}",
-        help="可隨時從投信官網複製最新持股代號貼上，系統會即時依最新持股重新學習 DNA 並排除已持有股。",
-    )
-
-    extra_pool_text = st.text_input(
-        "額外強制納入評估的口袋名單（選填，逗號分隔）",
-        value="",
-        placeholder="例如：2383, 6274, 3324（想測試特定個股被這檔 ETF 相中的機率可填此欄）",
-    )
-
-    if st.button("🚀 啟動兩階段漏斗預測（推測未來 3～6 個月入選名單）", type="primary", use_container_width=True):
-        holding_ids = etf_predictor.parse_ticker_set(holdings_text)
-        extra_ids = etf_predictor.parse_ticker_set(extra_pool_text)
-        extra_ids = [x for x in extra_ids if x not in set(holding_ids)]
-
-        status_box = st.empty()
-        prog_bar = st.progress(0)
-
-        # 第一關：全市場即時批次快篩
-        status_box.caption("📡 [第一階段] 正在向證交所／櫃買中心批次擷取全台股估值與流動性快照...")
-        market_df, snap_msg = fetch_tw_market_snapshot()
-        prog_bar.progress(0.15)
-
-        dna_profile: Optional[ETFDnaProfile] = None
-        if preset["mode"] == "active_dna":
-            dna_profile = etf_predictor.extract_active_dna(
-                holding_ids=holding_ids,
-                style_bias=preset.get("style_bias", "growth_tech"),
-                status_callback=lambda m: status_box.caption(m),
-            )
-        prog_bar.progress(0.38)
-
-        # 從全市場漏斗選出候選決選池
-        shortlist = etf_predictor.pre_filter_candidates(
-            market_df=market_df,
-            exclude_ids=holding_ids,
-            mode=preset["mode"],
-            dna=dna_profile,
-            scan_limit=scan_depth,
-        )
-        # 合併使用者額外指定的口袋名單
-        final_pool = list(dict.fromkeys(extra_ids + shortlist))[: max(scan_depth, len(extra_ids) + 8)]
-
-        candidates: List[ETFPredictionCandidate] = []
-        total_eval = max(len(final_pool), 1)
-        for idx, tid in enumerate(final_pool):
-            status_box.caption(f"🔬 [第二階段深度精算] ({idx + 1}/{len(final_pool)}) 評估候選股 {tid} 前瞻動能與投信買盤...")
-            try:
-                res_item = engine.run_analysis(tid, lookback_days=25, fast_batch=True)
-                cand = etf_predictor.score_candidate(res_item, mode=preset["mode"], dna=dna_profile)
-                candidates.append(cand)
-            except Exception:
-                pass
-            prog_bar.progress(0.38 + 0.62 * ((idx + 1) / total_eval))
-
-        prog_bar.empty()
-        status_box.empty()
-
-        candidates.sort(key=lambda x: (x.match_score, x.analysis.total_score), reverse=True)
-        st.session_state["etf_pred_result"] = {
-            "etf_name": selected_preset_name,
-            "mode": preset["mode"],
-            "snap_msg": snap_msg,
-            "excluded_cnt": len(holding_ids),
-            "evaluated_cnt": len(candidates),
-            "dna": dna_profile,
-            "top_picks": candidates[:top_k],
-            "all_candidates": candidates,
-        }
-
-    # 呈現預測結果
-    if "etf_pred_result" in st.session_state:
-        pred = st.session_state["etf_pred_result"]
-        st.caption(
-            f"資料來源：{pred['snap_msg']} ｜ 已排除現有持股 {pred['excluded_cnt']} 檔 ｜ 完成深度精算 {pred['evaluated_cnt']} 檔"
-        )
-
-        if pred["dna"] is not None:
-            render_etf_dna_card(pred["etf_name"], pred["dna"])
-
-        top_picks: List[ETFPredictionCandidate] = pred["top_picks"]
-        if not top_picks:
-            st.warning("本次掃描未找到足夠有效候選股，請確認網路連線或減少排除清單後重試。")
-        else:
-            st.markdown(f"#### 🏆 預測未來 3～6 個月最可能入選名單（Top {len(top_picks)}）")
-            for rank_i, cand in enumerate(top_picks, start=1):
-                render_etf_prediction_card(rank_i, cand)
-
-            with st.expander("📋 查看本次深度決選池完整評比表"):
-                tbl_rows = []
-                for c in pred["all_candidates"]:
-                    a = c.analysis
-                    tbl_rows.append(
-                        {
-                            "標的": c.display_name,
-                            "入選契合度": c.match_score,
-                            c.primary_metric_label: c.primary_metric_val,
-                            "綜合選股總分": a.total_score,
-                            "靜態體質": a.static_quality.quality_score,
-                            "動態動能": a.dynamic_momentum.dynamic_score,
-                            "未來前瞻": a.forward_outlook.outlook_score,
-                            "風控安全": a.risk_control.risk_safety_score,
-                            "投信訊號": c.trust_signal,
-                            "收盤價": a.close,
-                            "觀察買點": f"{a.entry_zone_low:.1f}~{a.entry_zone_high:.1f}",
-                        }
-                    )
-                st.dataframe(pd.DataFrame(tbl_rows), use_container_width=True, hide_index=True)
+    if "batch_results_v15" in st.session_state and not st.session_state["batch_results_v15"].empty:
+        st.dataframe(st.session_state["batch_results_v15"], use_container_width=True, hide_index=True)
